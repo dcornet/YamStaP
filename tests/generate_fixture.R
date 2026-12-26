@@ -1,12 +1,11 @@
 # ------------------------------------------------------------------------------
-# Generate the YamStaP teaching example
-# Usage   From the project root, source("R/00_GenerateExample.R"), then
-#         generate_example() to regenerate the example, or pass a new directory.
+# Temporary fixture for testing the optional supervised classifier
+# Usage   Called by tests/check.R with a temporary directory.
 # Input   No photographs or study measurements. Requires the png package.
 # Output  images.csv, labels.csv and 32 grayscale PNG files under images/.
 #         Coordinates are one-based, with x along columns and y along rows.
 # ------------------------------------------------------------------------------
-generate_example <- function(directory = "data/example") {
+generate_fixture <- function(directory) {
   if (!requireNamespace("png", quietly = TRUE)) stop("Please install the png package.")
   dir.create(file.path(directory, "images"), recursive = TRUE, showWarnings = FALSE)
   set.seed(2023)

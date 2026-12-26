@@ -1,83 +1,90 @@
 # YamStaP – Yam Starch Granule Phenotyping Pipeline
 
-![Four stages of YamStaP, from a simulated microscope field to projected area by genotype](./docs/Pipeline.png)
+![Florido micrographs, segmentation, dimensions of one granule and field medians for Belep and Florido](./docs/Pipeline.png)
 
 <br>
 
 ## Table of Contents
 
 1. [Overview](#overview) · [Projects](#projects) · [Running example](#running-example)
-2. [Segment starch granules](#1-segment-starch-granules)
-3. [Measure size and shape](#2-measure-size-and-shape)
-4. [Classify granule shapes](#3-classify-granule-shapes)
-5. [Compare tubers and genotypes](#4-compare-tubers-and-genotypes)
-6. [Use an existing morphology table](#5-use-an-existing-morphology-table)
-7. [Usage with your own images](#usage-with-your-own-images)
+2. [Read the microscope images](#1-read-the-microscope-images)
+3. [Segment starch granules](#2-segment-starch-granules)
+4. [Measure size and shape](#3-measure-size-and-shape)
+5. [Compare microscope fields](#4-compare-microscope-fields)
+6. [Run the local archive](#run-the-local-archive)
+7. [Use your own images](#use-your-own-images) · [Classify shapes](#classify-shapes) · [Import a morphology table](#import-a-morphology-table)
 8. [Installation](#installation) · [Citation and data access](#citation-and-data-access)
 
 <br>
 
 ## Overview
 
-YamStaP measures the size and shape of starch granules in yam (*Dioscorea alata* L.) flour. Starting with microscope images, the R scripts isolate individual granules, measure 13 traits and use a random forest to assign four shapes. If you already have a morphology table, you can [start with the CSV](#5-use-an-existing-morphology-table) using base R alone.
+YamStaP measures starch granules in yam (*Dioscorea alata* L.) flour. The [running example](#running-example) starts with **12 original RGB micrographs** of Belep and Florido from the AgroEcoDiv archive. Follow an individual granule from its contour to its projected area, or compare the distributions across microscope fields.
 
-This is a new implementation of the method described by [Houngbo et al.](https://doi.org/10.1002/jsfa.12861), first published online in 2023. **All images, annotations and results in this repository are synthetic.** The example demonstrates how the steps fit together. The original scripts, fitted classifier and experimental observations are outside this repository.
+The R workflow uses the segmentation and morphometry approach described by [Houngbo et al.](https://doi.org/10.1002/jsfa.12861). The AgroEcoDiv profile reproduces the image settings and filters in the project's historical `StarchGrain_Batch.R` and the calibration in `StarchGrain_Stat.R`. The paper reports a larger study of 47 genotypes and 1,214 images. The correspondence of these 12 files to the publication's individual observations has not been established.
 
 ### Projects
 
-The study was supported by [RTBfoods](https://rtbfoods.cirad.fr/) through grant OPP1178942 to CIRAD. It examined starch granules from 47 yam genotypes grown at three sites in Guadeloupe over three years. The authors analysed 1,214 microscope images containing 205,256 granules.
-
-Two companion pipelines address other aspects of yam phenotyping. [YamGroP](https://github.com/dcornet/YamGroP) follows plant growth and canopy development. [YamSCoP](https://github.com/dcornet/YamSCoP) measures tuber shape and colour.
+The example uses fields from Godet, Guadeloupe, in the AgroEcoDiv 2016 collection. The publication acknowledges [RTBfoods](https://rtbfoods.cirad.fr/) through grant OPP1178942 to CIRAD. Companion pipelines cover [yam growth and canopy development](https://github.com/dcornet/YamGroP) and [tuber shape and colour](https://github.com/dcornet/YamSCoP).
 
 ### Running example
 
-Open [YamStaP.Rproj](./YamStaP.Rproj) in RStudio. After [installing the libraries](#installation), run this command from the project root.
+Open [YamStaP.Rproj](./YamStaP.Rproj) in RStudio. After [installing the libraries](#installation), run the following command from the project root.
 
 ```r
 source("run_example.R")
 ```
 
-[The example](./data/example/) contains two fictional genotypes, A and B. Each has four tubers, four fields per tuber and 16 complete granules per field. A partial granule touches the left edge of every image. Look for its removal in the preview below.
+[The launcher](./run_example.R) reads the [image manifest](./data/example/images.csv), processes the original JPEGs and rebuilds the figures, including the [pipeline illustration](./docs/illustrate.R). The expected output is **590 retained objects across 12 fields**.
 
-| What to check | Expected result | File |
-|---|---|---|
-| Segmentation | 32 fields, 32 border objects removed | [quality.csv](./out/example/quality.csv) |
-| Morphometry | 512 rows, one per complete granule | [granules.csv](./out/example/granules.csv) |
-| Shape evaluation | 128 held-out observations | [confusion.csv](./out/example/confusion.csv) |
-| Biological units | 8 tubers, 64 granules each | [tubers.csv](./out/example/tubers.csv) |
-| Median of tuber medians | A ≈ 502 µm² and B ≈ 872 µm² | [genotypes.csv](./out/example/genotypes.csv) |
-
-[The launcher](./run_example.R) also regenerates the [pipeline illustration](./docs/illustrate.R) and checks that the image and CSV workflows give the same median areas. To generate a fresh copy of the input fields, source [00_GenerateExample.R](./R/00_GenerateExample.R) and call `generate_example()`.
+| Question | Where to look |
+|---|---|
+| Which objects did the algorithm keep? | [Original images](./data/example/images/) and [contours for every field](./out/example/overlays.png) |
+| What did the filters remove? | [Quality checks by field](./out/example/quality.csv) |
+| What are the measurements for one granule? | [All 13 descriptors](./out/example/granules.csv) |
+| How much does granule size vary? | [Field summaries](./out/example/fields.csv), [group summaries](./out/example/groups.csv) and [boxplots](./out/example/area_by_field.png) |
 
 <br>
 
-## 1. Segment starch granules
+## 1. Read the microscope images
 
-[01_SegmentGranules.R](./R/01_SegmentGranules.R) converts each field to luminance and applies a morphological closing. Otsu's method separates the dark granules from the light background. A watershed on the distance map splits touching granules. The final step removes objects intersecting the frame and filters small fragments.
+Each variety has three fields per objective, all from material dried at 60 °C. For example, [Godet_Florido_T60_x40_p1.jpeg](./data/example/images/Godet_Florido_T60_x40_p1.jpeg) identifies the site, genotype, drying temperature, objective and field number. A field number is specific to its image series. The filenames contain no tuber identifiers.
 
-![Synthetic field A04_F01, binary mask and four predicted shape classes](./out/example/segmentation.png)
+| Objective | Total magnification | Original RGB image | Working image | Closing disc diameter |
+|---|---|---|---|---|
+| 10× | 100× | 2560 × 1920 at 0.44 µm/px | 640 × 480 at 1.76 µm/px | 5 px |
+| 40× | 400× | 2560 × 1920 at 0.11 µm/px | 640 × 480 at 0.44 µm/px | 25 px |
 
-The white fragment at the left of the binary mask disappears from the classified field. Check the boundaries of touching granules as well. If a pair is still joined, try lowering `tolerance`. Raise it if one granule splits into several regions.
+[The manifest builder](./R/00_AgroEcoDiv.R) records the original calibration in `um_per_px`. Resizing divides both image dimensions by four, so `working_um_per_px` is four times the original scale. Pixel coordinates and contour measurements refer to the **640 × 480 working grid**.
+
+## 2. Segment starch granules
+
+[01_SegmentGranules.R](./R/01_SegmentGranules.R) resizes the RGB field, calculates luminance and applies a morphological closing. Otsu's threshold separates the dark granules from the background. A watershed on the distance map separates objects that touch.
+
+![Original Florido field, Otsu mask, 11 retained objects and their outlines](./out/example/segmentation.png)
+
+The historical filter rejects a region if its area is less than one tenth of the largest candidate's area or if its centroid lies within 0.45 major-axis lengths of the frame. The quality table counts a candidate failing both rules once, under `border_removed`.
+
+**Check the borders.** The centroid rule leaves five of the 590 objects touching the frame. The [contact sheet](./out/example/overlays.png) marks them in pink, with all other retained contours in cyan. The archive comparison includes these five objects. To inspect how excluding them affects the field summaries, run the following after the example.
 
 ```r
-source("R/pipeline.R")
-field <- segment_field("data/example/images/A04_F01.png",
-                       brush_px = 5, tolerance = 2, min_area_px = 25)
-field$qc
+inside <- subset(example_result$granules, !touches_border)
+summarize_fields(inside)$groups
 ```
 
-These settings are starting values for this implementation. The brush diameter and minimum area are in pixels and square pixels, respectively. Check them against the smallest granules visible at your resolution.
+The colours in the watershed panel distinguish individual objects. There are no expert shape annotations in the bundled fields.
 
-## 2. Measure size and shape
+## 3. Measure size and shape
 
-[02_MeasureGranules.R](./R/02_MeasureGranules.R) uses EBImage contours and geometric moments. Measure the physical distance per pixel with a stage micrometer at the acquisition settings used for each field. Houngbo et al. obtained 0.44 µm per pixel at 100× with 2560 × 1920 images. The simulation adopts this scale. Recalibrate if the optics, camera settings or image size change.
+[02_MeasureGranules.R](./R/02_MeasureGranules.R) uses contours and geometric moments from EBImage. In the pipeline illustration, object 8 in the first Florido field at 40× has a projected area of 522.5 µm². Its major and minor axes measure 31.4 and 21.4 µm.
 
 ```r
-traits <- measure_granules(field$labels, um_per_px = 0.44)
-head(traits)
+subset(example_result$granules,
+       image_id == "Godet_Florido_T60_x40_p1" & object_id == 8,
+       select = c(x_px, y_px, area_um2, major_um, minor_um, axis_ratio))
 ```
 
-Let *s* be the calibration in µm per pixel, *a* and *b* the full major and minor axis lengths of the equivalent ellipse and *A* the projected area. Coordinates remain in pixels so that you can locate a granule by its `image_id` and `object_id`.
+Let *s* be the working calibration in µm per pixel, *a* and *b* the full major and minor axis lengths of the equivalent ellipse and *A* the projected area.
 
 | Descriptor | Calculation | Unit |
 |---|---|---|
@@ -91,93 +98,94 @@ Let *s* be the calibration in µm per pixel, *a* and *b* the full major and mino
 | Shape factor 1 | π*ab* / (4*A*) | 1 |
 | Shape factor 2 | π*ab* / 4 − *A* | µm² |
 
-## 3. Classify granule shapes
+## 4. Compare microscope fields
 
-[03_ClassifyShapes.R](./R/03_ClassifyShapes.R) uses the six predictors retained in the article after variable selection. These are radius SD, eccentricity, the two ratios and the two shape factors. The default forest has 500 trees and a fixed seed. The [annotations](./data/example/labels.csv) give one point inside each labelled object.
+[04_SummarizeTraits.R](./R/04_SummarizeTraits.R) calculates the median projected area and the median absolute deviation (MAD, scaling constant 1) within each field. It then groups fields by site, variety, drying temperature and objective. Each field contributes one median, irrespective of how many granules it contains.
 
-Each class (*ellipsoidal*, *polyhedral*, *round*, *triangular*) has 96 training and 32 test examples. All images from A04 and B04 are reserved for testing. The [confusion matrix](./out/example/confusion.csv) has observed shapes in rows and predictions in columns. The `vote_fraction` column gives the share of trees voting for the selected class.
+| Variety | Objective | Fields | Granules | Median of field medians (µm²) |
+|---|---|---:|---:|---:|
+| Belep | 10× | 3 | 246 | 889.0 |
+| Belep | 40× | 3 | 16 | 985.0 |
+| Florido | 10× | 3 | 301 | 765.1 |
+| Florido | 40× | 3 | 27 | 624.0 |
 
-**Interpreting the score.** The simulated shapes are deliberately distinct. The article reports 82.81% accuracy on its independent validation set. To evaluate real images, train on representative manual annotations and assess predictions on separate tubers from your own material.
+![Granule area distributions from the 12 original fields, grouped by objective and genotype](./out/example/area_by_field.png)
 
-## 4. Compare tubers and genotypes
-
-[04_SummarizeTraits.R](./R/04_SummarizeTraits.R) pools fields within a tuber, calculates its median projected area and reports the median absolute deviation (MAD, scaling constant 1). The next level takes the median and MAD of tuber medians. Each tuber has equal weight regardless of the number of segmented granules. Shape percentages are averaged across tubers.
-
-![Distributions of simulated projected areas for four tubers of each genotype](./out/example/area_by_tuber.png)
-
-In this example, the generator makes B granules larger than A granules. The gap in the figure is a check on the measurements. The genotype summaries are descriptive and do not estimate heritability.
+At 40× each frame covers a smaller area of the slide. The two objectives also use different closing discs. Interpret these summaries separately. Three fields per combination describe the images available here and cannot establish differences between independent tubers.
 
 <br>
 
-## 5. Use an existing morphology table
+## Run the local archive
 
-[05_ImportMorphology.R](./R/05_ImportMorphology.R) needs only base R. Try the [semicolon-separated example](./data/example/morphology.csv) without installing any image-processing libraries.
+If you have the AgroEcoDiv collection, point [run_archive.R](./run_archive.R) to its project directory. It expects JPEGs under `pic/` and the original variety corrections in `data/conformite2.csv`. The directory containing the bundled example needs no external files.
 
 ```r
-source("R/05_ImportMorphology.R")
-tables <- summarize_morphology("data/example/morphology.csv")
-tables$quality
-tables$genotypes
+source("run_archive.R")
+archive <- run_archive("path/to/INRA_Lucienne_AgrocEcoDiv_Amidon")
 ```
 
-| Columns | Meaning |
-|---|---|
-| `Var`, `Loc`, `Year`, `Experiment`, `Zoom` | Genotype, location, year, trial and magnification |
-| `TuberNo`, `PicNo` | Tuber and field identifiers within a group |
-| `s.area`, `s.radius.min`, `s.radius.max`, `m.eccentricity` | One row per granule, with both radii in the same unit |
-| `CoefApl` (optional) | Checked against the minimum-to-maximum radius ratio |
+The importer applies each site-specific variety correction once, selects *D. alata* following the archive's species coding and preserves the original filename stem as `image_id`. It reports distinct files that share the same metadata. Check such pairs before pooling fields.
 
-The importer keeps magnifications separate and preserves the original area units. Verify the calibration before labelling areas as µm². Rows with incomplete tuber identifiers or invalid measurements are counted in [quality.csv](./out/example/morphology/quality.csv). Missing field identifiers leave the image count unknown. The output also gives a lower bound in `n_images_known`.
+If both `df_10x.rds` and `df_40x.rds` are available, the script compares each field's object count and sorted calibrated areas with the archived measurements. The resulting `area_check.csv` tests agreement with the historical software. An independent manual measurement would be needed to assess accuracy. Full-archive outputs remain under the Git-ignored directory `out/local/AgroEcoDiv/`.
 
-The default destination is `out/local/morphology/`. Inspect the example [tuber table](./out/example/morphology/tubers.csv), [genotype table](./out/example/morphology/genotypes.csv) and [size–shape plot](./out/example/morphology/morphology.png).
+## Use your own images
 
-<br>
-
-## Usage with your own images
-
-Copy the structure of [images.csv](./data/example/images.csv) into `data/local/images.csv`. Use a unique `image_id`, a `file` path relative to the manifest, a `genotype`, a `tuber` and a positive `um_per_px`. Use one grayscale or RGB image per file. Keep the same genotype and tuber identifiers across repeated fields.
-
-**Measure unlabelled images.** You can omit the `split` column. For pale objects on a dark background, pass `dark = FALSE`.
+For a calibrated image set with known tubers, use the standard profile. Create `data/local/images.csv` with columns `image_id`, `file`, `genotype`, `tuber` and `um_per_px`. Use a path relative to the manifest for each image. Measure your own microscope calibration and use the scale of the actual input file. This profile processes the input at its supplied dimensions.
 
 ```r
 source("R/pipeline.R")
-measurements <- run_pipeline("data/local/images.csv")
+measurements <- run_pipeline("data/local/images.csv", brush_px = 5,
+                             tolerance = 2, min_area_px = 25)
 ```
 
-**Train and evaluate a model.** Set `split` to `train`, `test` or `predict` in the manifest. Keep every tuber in one split. Label at least one training object per class and reserve separate tubers for testing. Use columns `image_id`, `x_px`, `y_px` and `shape` in the annotation file. Pixel (1, 1) is at the top left. The script rejects duplicate labels on one object and points outside retained regions.
+Adjust the settings to the smallest visible objects. Use `dark = FALSE` for pale objects on a dark background. The standard profile removes objects touching the frame and summarises measurements by tuber and genotype.
+
+### Classify shapes
+
+[03_ClassifyShapes.R](./R/03_ClassifyShapes.R) provides an optional random forest for the standard profile. It uses radius SD, eccentricity, radius ratio, axis ratio and the two shape factors selected by Houngbo et al. No trained model or shape predictions are supplied for AgroEcoDiv.
+
+Add a `split` column to the manifest with `train`, `test` or `predict` for each field. Keep all fields of a tuber in one split. In `labels.csv`, supply `image_id`, `x_px`, `y_px` and `shape`. Each point must fall inside one retained object. Pixel (1, 1) is at the top left. Provide representative training examples of all four classes, *ellipsoidal*, *polyhedral*, *round* and *triangular*, and evaluate on separate tubers.
 
 ```r
 fit <- run_pipeline("data/local/images.csv", "data/local/labels.csv",
                     output_dir = "out/local/training")
 fit$confusion
 saveRDS(fit$model, "out/local/training/forest.rds")
-
-# For new images, use a manifest without a split column.
-predictions <- run_pipeline("data/local/new_fields.csv",
-                            model = readRDS("out/local/training/forest.rds"),
-                            output_dir = "out/local/predictions")
 ```
 
-Use a separate output directory per analysis. Git ignores `data/local/` and `out/local/`. Keep the versioned example directories for generated data only.
+### Import a morphology table
+
+For existing semicolon-separated measurements, [05_ImportMorphology.R](./R/05_ImportMorphology.R) works with base R. It requires the identifiers `Var`, `Loc`, `Year`, `Experiment`, `Zoom`, `TuberNo`, `PicNo` and the columns `s.area`, `s.radius.min`, `s.radius.max`, `m.eccentricity`. It checks `CoefApl` if present, preserves area units and keeps magnifications separate.
+
+```r
+source("R/05_ImportMorphology.R")
+tables <- summarize_morphology("data/local/morphology.csv")
+tables$quality
+```
 
 ## Installation
 
-The example was tested with R 4.6.1, EBImage 4.54.0, randomForest 4.7-1.2 and png 0.1-9. EBImage comes from Bioconductor. The other packages are available from CRAN.
+The example was tested with R 4.6.1, EBImage 4.54.0 and jpeg 0.1-11. Use Bioconductor for EBImage and CRAN for the other libraries.
 
 ```r
-install.packages(c("BiocManager", "randomForest", "png"))
+install.packages(c("BiocManager", "jpeg"))
 BiocManager::install("EBImage")
+
+# Additional packages for the optional classifier and its tests
+install.packages(c("randomForest", "png"))
 ```
 
-To run the example and the [checks](./tests/check.R) in a terminal, start in the project root.
+From the project root, run the [example](./run_example.R) and the [regression checks on the real fields](./tests/real_fields.R).
 
 ```sh
 Rscript run_example.R
-Rscript tests/check.R
+Rscript tests/real_fields.R
 ```
+
+The [full test suite](./tests/check.R) also generates temporary labelled shapes to test the optional classifier. These fixtures never enter the example images, figures or result tables.
 
 ## Citation and data access
 
 Houngbo, M. E., Desfontaines, L., Irep, J.-L., Dibi, K. E. B., Couchy, M., Otegbayo, B. O. & Cornet, D. (2024). [Starch granule size and shape characterization of yam (*Dioscorea alata* L.) flour using automated image analysis](https://doi.org/10.1002/jsfa.12861). *Journal of the Science of Food and Agriculture*, **104**(8), 4680–4688. First published online on 2 August 2023.
 
-The article's data availability statement directs requests for the experimental data to the corresponding author, Denis Cornet. The [publisher's page](https://scijournals.onlinelibrary.wiley.com/doi/10.1002/jsfa.12861) links to the supporting information, including Appendices S3 and S4. See [CITATION.cff](./CITATION.cff) for citation metadata.
+The original micrographs included here come from the AgroEcoDiv project archive. The article directs requests for the study data to the corresponding author, Denis Cornet. The [publisher's page](https://scijournals.onlinelibrary.wiley.com/doi/10.1002/jsfa.12861) links to the supporting information. See [CITATION.cff](./CITATION.cff) for citation metadata.

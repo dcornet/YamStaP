@@ -28,3 +28,32 @@ summarize_granules <- function(granules) {
   rownames(tubers) <- rownames(genotypes) <- NULL
   list(tubers = tubers, genotypes = genotypes)
 }
+
+# The photographic archive identifies fields, not biological replicates.
+# Preserve each field first. Within a group every field contributes one median.
+summarize_fields <- function(granules) {
+  keys <- c("site", "genotype", "temperature_C", "objective")
+  fields <- do.call(rbind, lapply(split(granules, granules$image_id), function(g) {
+    tab <- g[1, c("image_id", keys, "field", "working_um_per_px")]
+    tab$n_granules <- nrow(g)
+    tab$median_area_um2 <- median(g$area_um2)
+    tab$mad_area_um2 <- raw_mad(g$area_um2)
+    tab$median_radius_ratio <- median(g$radius_ratio)
+    tab$median_axis_ratio <- median(g$axis_ratio)
+    tab$median_eccentricity <- median(g$eccentricity)
+    tab
+  }))
+  ids <- lapply(fields[keys], function(v) match(v, unique(v)))
+  strata <- split(fields, do.call(paste, ids))
+  groups <- do.call(rbind, lapply(strata, function(f) {
+    tab <- f[1, keys]
+    tab$n_fields <- nrow(f)
+    tab$n_granules <- sum(f$n_granules)
+    tab$median_field_area_um2 <- median(f$median_area_um2)
+    tab$mad_field_area_um2 <- raw_mad(f$median_area_um2)
+    tab
+  }))
+  groups <- groups[do.call(order, groups[keys]), ]
+  rownames(groups) <- rownames(fields) <- NULL
+  list(fields = fields, groups = groups)
+}

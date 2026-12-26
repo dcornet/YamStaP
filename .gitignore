@@ -13,7 +13,7 @@ Thumbs.db
 .vscode/
 .idea/
 
-# Only the generated teaching data and their example outputs belong in Git.
+# Keep local collections separate from the selected example and its outputs.
 /data/*
 !/data/example/
 /out/*

@@ -1,5 +1,7 @@
 # From the project root, run Rscript tests/check.R.
-# Only the synthetic example is read. All test outputs go to an R session folder.
+# Exercise the real fields first. Temporary fixtures test the optional classifier.
+source("tests/real_fields.R")
+source("tests/generate_fixture.R")
 source("R/pipeline.R")
 source("R/05_ImportMorphology.R")
 
@@ -14,8 +16,11 @@ expect_error <- function(expr, pattern) {
 }
 equal <- function(x, y) isTRUE(all.equal(x, y, check.attributes = FALSE))
 
+generate_fixture(tmp("fixture"))
+image_file <- tmp("fixture", "images.csv")
+label_file <- tmp("fixture", "labels.csv")
 # All annotated centres should survive segmentation, unlike the cut-off objects.
-result <- run_pipeline("data/example/images.csv", "data/example/labels.csv",
+result <- run_pipeline(image_file, label_file,
                        output_dir = tmp("example"))
 g <- result$granules
 q <- result$quality
@@ -25,7 +30,7 @@ stopifnot(nrow(q) == 32, all(q$kept == 16), all(q$border_removed == 1),
           all(file.exists(tmp("example", c("granules.csv", "quality.csv", "tubers.csv",
                                             "genotypes.csv", "confusion.csv",
                                             "segmentation.png", "area_by_tuber.png")))))
-labels <- read.csv("data/example/labels.csv", stringsAsFactors = FALSE)
+labels <- read.csv(label_file, stringsAsFactors = FALSE)
 # Match by image and position independently of the ordering of watershed regions.
 pairs <- merge(g, labels, by = "image_id", suffixes = c("", "_label"))
 pairs <- subset(pairs, abs(x_px - x_px_label) < 5 & abs(y_px - y_px_label) < 5)
@@ -72,7 +77,7 @@ stopifnot(identical(result$model$forest, refit$model$forest))
 expect_error(classify_granules(g[g$shape != "round", ]), "four shapes")
 
 # Reuse one held-out field without labels, with and without the trained model.
-images <- read_manifest("data/example/images.csv")
+images <- read_manifest(image_file)
 one <- images[images$image_id == result$preview_id, ]
 stopifnot(file.copy(one$file, tmp("field.png")))
 one$file <- "field.png"

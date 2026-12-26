@@ -39,6 +39,42 @@ segment_field <- function(file, brush_px = 5L, tolerance = 2,
   list(gray = gray, closed = closed, mask = mask, labels = ids, qc = qc)
 }
 
+# Reproduce the two acquisition settings of the AgroEcoDiv StarchGrain_Batch.R
+# archive. Keep the 640 x 480 grid for contours, centroids and annotations.
+segment_agroecodiv <- function(file, objective) {
+  if (!objective %in% c("x10", "x40")) stop("Unknown objective for ", file)
+  # Use EBImage's JPEG decoder directly. This avoids looking up the owner
+  # of every archive file on a Windows network domain.
+  pixels <- jpeg::readJPEG(file)
+  if (!identical(as.integer(dim(pixels)), c(1920L, 2560L, 3L)))
+    stop("AgroEcoDiv requires a 2560 x 1920 RGB original: ", file)
+  raw <- EBImage::Image(aperm(pixels, c(2, 1, 3)), colormode = "Color")
+  rgb <- EBImage::resize(raw, w = 640, h = 480)
+  gray <- EBImage::channel(rgb, "luminance")
+  diameter <- if (objective == "x10") 5L else 25L
+  closed <- EBImage::closing(gray, EBImage::makeBrush(diameter, shape = "disc"))
+  if (diff(range(closed)) < 1 / 255) stop("No measurable contrast in ", file)
+  threshold <- as.numeric(EBImage::otsu(closed))
+  mask <- closed <= threshold
+  ids <- EBImage::watershed(EBImage::distmap(mask), tolerance = 1, ext = 1)
+  s <- EBImage::computeFeatures.shape(ids)
+  m <- EBImage::computeFeatures.moment(ids)
+  if (is.null(s)) stop("No objects in ", file)
+  # Apply the historical centroid-to-frame rule before counting small fragments.
+  d <- pmin(m[, "m.cx"], 640 - m[, "m.cx"], m[, "m.cy"], 480 - m[, "m.cy"])
+  edge <- d < 0.45 * m[, "m.majoraxis"]
+  small <- s[, "s.area"] < max(s[, "s.area"]) / 10
+  reject <- which(edge | small)
+  if (length(reject)) ids <- EBImage::rmObjects(ids, reject)
+  if (!max(ids)) stop("No retained objects in ", file)
+  qc <- data.frame(brush_px = diameter, threshold = threshold,
+                   foreground_fraction = mean(mask), candidates = nrow(s),
+                   border_removed = sum(edge), small_removed = sum(small & !edge),
+                   kept = max(ids))
+  list(rgb = rgb, gray = gray, closed = closed, mask = mask, labels = ids,
+       objective = objective, qc = qc)
+}
+
 # Associate point annotations with the exact watershed region under each point.
 # EBImage indexes matrices by [x, y], starting at the top left of the field.
 match_points <- function(labels, points, image_id) {
