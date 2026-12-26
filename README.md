@@ -10,7 +10,7 @@
 2. [Read the microscope images](#1-read-the-microscope-images)
 3. [Segment starch granules](#2-segment-starch-granules)
 4. [Measure size and shape](#3-measure-size-and-shape)
-5. [Compare microscope fields](#4-compare-microscope-fields)
+5. [Compare microscope fields](#4-compare-microscope-fields) · [Why the Florido medians differ](#why-the-florido-medians-differ)
 6. [Run the local archive](#run-the-local-archive)
 7. [Use your own images](#use-your-own-images) · [Classify shapes](#classify-shapes) · [Import a morphology table](#import-a-morphology-table)
 8. [Installation](#installation) · [Citation and data access](#citation-and-data-access)
@@ -112,6 +112,42 @@ Let *s* be the working calibration in µm per pixel, *a* and *b* the full major 
 ![Granule area distributions from the 12 original fields, grouped by objective and genotype](./out/example/area_by_field.png)
 
 At 40× each frame covers a smaller area of the slide. The two objectives also use different closing discs. Interpret these summaries separately. Three fields per combination describe the images available here and cannot establish differences between independent tubers.
+
+### Why the Florido medians differ
+
+At Godet (60 °C), the historical field medians give 765.1 µm² at 10× and 624.0 µm² at 40×, a decrease of **18.4%**. The two sets contain 301 and 27 objects respectively. A 40× image covers just one sixteenth of the physical area of a 10× image.
+
+**Compare the same objects first.** The first 40× field overlaps the third 10× field. Registration identifies eleven shared objects. Their median individual change is **+4.0%** at 40×. On the 10× image alone, the median of those eleven objects is 523.5 µm², compared with 765.1 µm² for the whole field. The smaller field samples a part of the slide with smaller granules.
+
+![Eleven matching regions across two objectives and one cluster split by finer segmentation](./out/example/objectives/florido.png)
+
+**The filtering rule also changes the sample.** The historical minimum area is 10% of the largest candidate in each field. It ranges from 270 to 336 µm² at 10× and from 84 to 168 µm² at 40×. After the border filter, it excludes 38 small objects at 10× and none at 40×. A cluster can raise this threshold for the entire image. The lower panels show one candidate split into three regions. The true count in that cluster requires manual verification.
+
+| Cumulative processing changes | 10× (µm²) | 40× (µm²) | Change from 10× |
+|---|---:|---:|---:|
+| Historical settings | 765.1 | 624.0 | −18.4% |
+| Replace the relative cutoff with 100 µm² | 718.6 | 624.0 | −13.2% |
+| Replace the centroid rule with strict frame exclusion | 703.2 | 624.0 | −11.3% |
+| Use 0.44 µm/px and identical segmentation settings | 674.5 | 624.0 | −7.5% |
+
+The last row uses native 10× images and resized 40× images. Both use a 25-pixel closing disc and watershed tolerance 1. The 100 µm² floor is exploratory. Varying it to 50, 150 and 200 µm² gives −7.5%, −10.2% and −13.6%. At Belep the change goes from +10.8% to +13.0% under the same processing. **Use a single objective for variety comparisons** and check clusters on corresponding 40× images. The historical analysis stays unchanged.
+
+[Run the objective comparison](./compare_objectives.R) separately from the project root.
+
+```sh
+Rscript compare_objectives.R
+Rscript tests/objectives.R
+```
+
+- [Field results](./out/example/objectives/fields.csv), [paired group summaries](./out/example/objectives/comparisons.csv) and [common-grid areas](./out/example/objectives/common_granules.csv) track the changes. Each field contributes one median. The optional `weighted_100` sensitivity analysis weights complete objects by the inverse fraction of positions that would keep their bounding box strictly inside the frame. It assumes uniform placement.
+- [Paired objects](./out/example/objectives/matches.csv) require reciprocal maximum overlap and an intersection-over-union of at least 0.50. Candidate identifiers refer to watershed labels before filtering. The labels in the figure number the eleven matched rows for the historical grid. [Split candidates](./out/example/objectives/splits.csv) require overlap exceeding 50% of the child area and 10% of the parent area.
+- [Window summaries](./out/example/objectives/tiles.csv) divide each 10× common-grid mask into sixteen non-overlapping 640 × 480 windows. Only complete objects inside a window count. Of the [4,096 combinations](./out/example/objectives/windows.csv) with one window per parent image, 40.6% yield a median no larger than the 40× value. This illustrates spatial variability within three images. It does not estimate biological uncertainty.
+
+The [registration table](./data/example/registration.csv) lets R reproduce the analysis directly. To rebuild it, use Python 3 with NumPy and OpenCV (`opencv-python`). The [registration script](./tools/register_fields.py) searches for matching image patterns within a variety, site and temperature, starting at nominal 4:1 magnification. Its affine fit checks relative scale without rescaling measured areas. Use a stage micrometer for absolute calibration.
+
+```sh
+python tools/register_fields.py --output data/example/registration.csv
+```
 
 <br>
 
