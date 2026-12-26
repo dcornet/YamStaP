@@ -1,0 +1,9 @@
+# Run from the repository root. Additional options are available in run_robust().
+source("R/07_RobustSegmentation.R")
+args <- if (sys.nframe() == 0L) commandArgs(trailingOnly = TRUE) else character()
+if (!length(args)) {
+  robust_result <- run_robust()
+} else if (length(args) == 2L) {
+  robust_result <- run_robust(args[1], args[2])
+} else stop("Usage: Rscript run_robust.R [manifest output_dir]")
+print(if (is.null(robust_result$groups)) robust_result$genotypes else robust_result$groups)

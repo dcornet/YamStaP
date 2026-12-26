@@ -8,7 +8,7 @@
 
 1. [Overview](#overview) · [Projects](#projects) · [Running example](#running-example)
 2. [Read the microscope images](#1-read-the-microscope-images)
-3. [Segment starch granules](#2-segment-starch-granules)
+3. [Segment starch granules](#2-segment-starch-granules) · [Robust segmentation](#robust-segmentation)
 4. [Measure size and shape](#3-measure-size-and-shape)
 5. [Compare microscope fields](#4-compare-microscope-fields) · [Why the Florido medians differ](#why-the-florido-medians-differ)
 6. [Run the local archive](#run-the-local-archive)
@@ -28,6 +28,8 @@ The R workflow uses the segmentation and morphometry approach described by [Houn
 The example uses fields from Godet, Guadeloupe, in the AgroEcoDiv 2016 collection. The publication acknowledges [RTBfoods](https://rtbfoods.cirad.fr/) through grant OPP1178942 to CIRAD. Companion pipelines cover [yam growth and canopy development](https://github.com/dcornet/YamGroP) and [tuber shape and colour](https://github.com/dcornet/YamSCoP).
 
 ### Running example
+
+For **new measurements across different capture conditions**, start with [robust segmentation](#robust-segmentation) and run `source("run_robust.R")`. The steps below reproduce the historical analysis.
 
 Open [YamStaP.Rproj](./YamStaP.Rproj) in RStudio. After [installing the libraries](#installation), run the following command from the project root.
 
@@ -73,6 +75,58 @@ summarize_fields(inside)$groups
 ```
 
 The colours in the watershed panel distinguish individual objects. There are no expert shape annotations in the bundled fields.
+
+### Robust segmentation
+
+Run [run_robust.R](./run_robust.R) for new measurements on the 12 original fields. The historical workflow remains available to reproduce the project archive. See [installation](#installation) for the R and Python dependencies.
+
+```r
+source("run_robust.R")
+robust_result$groups
+head(robust_result$review)
+```
+
+[The segmentation code](./tools/robust_segmentation.py) uses the green channel of these amber transmitted-light photos. The red background often saturates and blue is dim. Grayscale input uses its single band. The 10× image stays at native resolution. At 40×, area averaging gives the same 0.44 µm/px working pitch. Coarser inputs keep their original resolution.
+
+1. Estimate local background light with a coarse closing and a masked Gaussian average. Compute relative attenuation, smooth at 0.65 µm and use Otsu's threshold with a noise floor estimated near the background. Dense groups of grains can otherwise inflate the noise estimate.
+2. Open the mask with a 1.7 µm radius and preserve gaps within clusters. Use peaks on the smoothed distance map as watershed seeds only when separated by a neck deep enough relative to the smaller peak. The minimum drop is 0.65 µm or 12% of the peak radius, whichever is greater.
+3. Exclude regions touching the image boundary and use a fixed, exploratory minimum area of 100 µm². No large object sets a cutoff for the rest of the field. Review the [label maps](./out/example/robust/masks/) with the [13 EBImage descriptors](./out/example/robust/granules.csv). Pixel coordinates are one-based on the working grid. Object IDs are specific to the segmentation.
+
+![Two Florido clusters and a registered region from the same slide at both objectives](./out/example/robust/contours.png)
+
+**Inspect panel B.** The new method separates three regions in this cluster, but the large upper region may still contain more than one grain. The [review list](./out/example/robust/review.csv) prioritises silhouettes with SF1 above 1.12. This heuristic can flag naturally irregular grains. It removes none. [Field quality](./out/example/robust/quality.csv) records background brightness, clipping, contrast, normalised edge slope, density and counts. Check flagged fields before inference. The [group summaries](./out/example/robust/groups.csv) retain nonempty fields and report empty fields separately.
+
+**Florido at Godet.** The new profile retains 668 objects across the twelve Belep and Florido fields. Florido contributes 348 at 10× and 29 at 40×. Across three fields per objective, its medians are 705.6 and 628.0 µm² (−11.0%). For the single overlapping region in panels C and D, the twelve complete objects have medians of **542.47 and 543.44 µm²** (+0.18%). Cropping the existing 10× mask to the registered footprint keeps every complete object, including unmatched detections. The [window comparison](./out/example/robust/pairs/fields.csv) skips partial footprints.
+
+| Measurement on the example | Historical | Common grid, 100 µm² | Robust |
+|---|---:|---:|---:|
+| [Matched pairs](./out/example/robust/pairs/pairs.csv) | 11 | 11 | 12 |
+| Median absolute area difference on the [same 11 pairs](./out/example/robust/pairs/stable.csv) | 4.08% | 3.13% | 0.55% |
+| Median intersection over union on the same pairs | 0.923 | 0.959 | 0.970 |
+
+The [pair evaluation](./tools/evaluate_pairs.py) uses reciprocal maximum intersection, IoU ≥ 0.50 and 100 × (area at 40× / area at 10× − 1). The stable panel requires consistent identities across all three methods at both objectives. See [lost and recovered pairs](./out/example/robust/pairs/retention.csv). Compare varieties at one objective, with systematically sampled areas of the slide.
+
+**Capture sensitivity.** Ten digital changes per example field test exposure, colour, uneven illumination, vignetting, gamma, noise, blur and combined effects. Both algorithms receive the same pixels decoded by R in this test. Each altered result is compared to the same algorithm on its own control. The production Python decoder may differ slightly. The [historical](./out/example/robust/stress/historical_summary.csv) and [robust](./out/example/robust/stress/robust_summary.csv) results give 3 and 0 failures in 120 trials. The 90th percentile of the absolute change in median area falls from 17.76% to 3.25%. Failures receive zero overlap and no defined area change. Overexposure still shifts one field median by 12.33%. The tests measure repeatability. Expert contours are needed to establish segmentation accuracy.
+
+Rebuild the comparisons from the project root after running the robust example.
+
+```sh
+Rscript tools/reference_masks.R
+Rscript tools/plot_robust.R
+python tools/evaluate_pairs.py --registration data/example/registration.csv --historical out/local/validation/historical --common out/local/validation/common --robust out/example/robust/masks --output out/example/robust/pairs
+python tests/stress_capture.py --out out/example/robust/stress
+python tests/known_shapes.py
+Rscript tests/robust.R
+```
+
+For the full local archive after [run_archive.R](./run_archive.R), use the first call below. For your own calibrated fields with tuber identifiers, use the second. Validate the choice of band, the minimum area and the peak separation on your own slides. For a different stain, supply a suitable 8-bit grayscale image. Use `dark = FALSE` for light particles on a dark background.
+
+```r
+source("R/07_RobustSegmentation.R")
+archive <- run_robust("out/local/AgroEcoDiv/images.csv", "out/local/robust", jobs = 3)
+custom <- run_robust("data/local/images.csv", "out/local/custom", profile = "standard",
+                     min_area_um2 = 100, prominence_um = 0.65)
+```
 
 ## 3. Measure size and shape
 
@@ -200,6 +254,8 @@ tables$quality
 ```
 
 ## Installation
+
+The [robust profile](#robust-segmentation) adds the R package `png` and Python 3 with NumPy, OpenCV and scikit-image to the example dependencies below. Use `install.packages("png")` in R and `python -m pip install -r requirements-robust.txt` in a fresh Python environment. An existing `opencv-python` installation also supplies `cv2`. Select the interpreter in R with `Sys.setenv(YAMSTAP_PYTHON = "/path/to/python")` if needed. The capture tests require `Rscript` on PATH or the `--rscript` argument.
 
 The example was tested with R 4.6.1, EBImage 4.54.0 and jpeg 0.1-11. Use Bioconductor for EBImage and CRAN for the other libraries.
 

@@ -12,6 +12,8 @@
 Thumbs.db
 .vscode/
 .idea/
+__pycache__/
+*.pyc
 
 # Keep local collections separate from the selected example and its outputs.
 /data/*

@@ -1,0 +1,7 @@
+image_id_10,image_id_40,source,target,source_pairs,detected_10,detected_40,preserved,lost
+Godet_Florido_T60_x10_p3,Godet_Florido_T60_x40_p1,historical,common_100,11,11,11,11,0
+Godet_Florido_T60_x10_p3,Godet_Florido_T60_x40_p1,common_100,historical,11,11,11,11,0
+Godet_Florido_T60_x10_p3,Godet_Florido_T60_x40_p1,historical,robust,11,11,11,11,0
+Godet_Florido_T60_x10_p3,Godet_Florido_T60_x40_p1,robust,historical,12,11,11,11,1
+Godet_Florido_T60_x10_p3,Godet_Florido_T60_x40_p1,common_100,robust,11,11,11,11,0
+Godet_Florido_T60_x10_p3,Godet_Florido_T60_x40_p1,robust,common_100,12,11,11,11,1

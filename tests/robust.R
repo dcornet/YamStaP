@@ -1,0 +1,38 @@
+# Run from the repository root with Rscript tests/robust.R.
+# Read the bundled real photographs and compare results to the example tables.
+source("R/07_RobustSegmentation.R")
+check_robust <- function() {
+  output <- tempfile("robust_results")
+  z <- run_robust(output_dir = output)
+  expected <- read.csv("out/example/robust/fields.csv")
+  q <- z$quality
+  stopifnot(nrow(q) == 12, all(q$kept > 0), sum(q$kept) == nrow(z$granules),
+            all(q$working_um_per_px == 0.44), all(q$channel == "green"),
+            all(q$width_px == ifelse(grepl("x40", q$image_id), 640, 2560)),
+            all(z$granules$area_um2 >= 100), all(z$groups$n_fields == 3),
+            all(z$groups$n_empty == 0), nrow(z$review) > 0,
+            all(z$review$sf1 > 1.12))
+  # Permit tiny differences across JPEG decoders and library builds.
+  actual <- z$fields[match(expected$image_id, z$fields$image_id), ]
+  stopifnot(all(abs(actual$n_granules - expected$n_granules) <= 1),
+            all(abs(actual$median_area_um2 / expected$median_area_um2 - 1) < 0.02))
+  for (id in q$image_id) {
+    labels <- png::readPNG(file.path(output, "masks", paste0(id, ".png")), info = TRUE)
+    stopifnot(attr(labels, "info")$bit.depth == 16)
+    sizes <- tabulate(round(labels * 65535))
+    measured <- z$granules[z$granules$image_id == id, ]
+    stopifnot(all(sizes > 0), identical(seq_along(sizes), measured$object_id),
+              all(abs(sizes * 0.44^2 - measured$area_um2) < 1e-8))
+  }
+  # Check the alternative manifest format and a higher size floor.
+  manifest <- read.csv("data/example/images.csv")[7, c("image_id", "file", "genotype", "um_per_px")]
+  manifest$file <- normalizePath(file.path("data/example", manifest$file), winslash = "/")
+  manifest$tuber <- "unit_test"
+  tmp <- tempfile(fileext = ".csv")
+  write.csv(manifest, tmp, row.names = FALSE)
+  result <- run_robust(tmp, tempfile("standard"), jobs = 1L, min_area_um2 = 200,
+                       profile = "standard")
+  stopifnot(all(result$granules$area_um2 >= 200), result$genotypes$n_tubers == 1)
+  message("Robust segmentation, label maps and measurements passed.")
+}
+check_robust()
