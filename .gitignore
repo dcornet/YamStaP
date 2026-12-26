@@ -1,0 +1,24 @@
+# Local R and IDE state
+.Rproj.user/
+.Rhistory
+.RData
+.Ruserdata
+.Renviron
+.Rprofile
+*.Rout
+*.rds
+*.RDS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Only the generated teaching data and their example outputs belong in Git.
+/data/*
+!/data/example/
+/out/*
+!/out/example/
+*StrachGrain_morphology.csv
+*StarchGrain_morphology.csv
+*.pdf
+*.docx

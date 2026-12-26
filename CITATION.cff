@@ -1,0 +1,38 @@
+cff-version: 1.2.0
+message: "If you use YamStaP, please cite the method described by Houngbo et al."
+title: "YamStaP – Yam Starch Granule Phenotyping Pipeline"
+type: software
+authors:
+  - name: YamStaP contributors
+repository-code: "https://github.com/dcornet/YamStaP"
+keywords:
+  - yam
+  - starch
+  - phenotyping
+  - image analysis
+  - Dioscorea alata
+preferred-citation:
+  type: article
+  title: "Starch granule size and shape characterization of yam (Dioscorea alata L.) flour using automated image analysis"
+  authors:
+    - family-names: Houngbo
+      given-names: Mahugnon Ezékiel
+    - family-names: Desfontaines
+      given-names: Lucienne
+    - family-names: Irep
+      given-names: Jean-Luc
+    - family-names: Dibi
+      given-names: Konan Evrard Brice
+    - family-names: Couchy
+      given-names: Maritza
+    - family-names: Otegbayo
+      given-names: Bolanle O.
+    - family-names: Cornet
+      given-names: Denis
+  journal: Journal of the Science of Food and Agriculture
+  year: 2024
+  volume: 104
+  issue: 8
+  start: 4680
+  end: 4688
+  doi: "10.1002/jsfa.12861"

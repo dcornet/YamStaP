@@ -1,0 +1,5 @@
+"","ellipsoidal","polyhedral","round","triangular"
+"ellipsoidal",32,0,0,0
+"polyhedral",0,32,0,0
+"round",0,0,32,0
+"triangular",0,0,0,32

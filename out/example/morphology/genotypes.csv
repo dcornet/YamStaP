@@ -1,0 +1,3 @@
+"Var","Loc","Year","Experiment","Zoom","n_tubers","n_granules","n_images_known","n_images","median_area","mad_area","median_radius_ratio","mad_radius_ratio","median_eccentricity","mad_eccentricity"
+"A","virtual","simulated","demo","fixed",4,256,16,16,502.2468,5.56600000000003,0.685693495335252,0.00181774541497098,0.375080423897023,0.00421004234745076
+"B","virtual","simulated","demo","fixed",4,256,16,16,871.7324,4.74319999999994,0.685067126440765,0.000994089233358586,0.377197291256438,0.00436508101213251
