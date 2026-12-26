@@ -1,3 +1,5 @@
 * text=auto eol=lf
+# Match the native line endings used by R's write.csv on checkout.
+*.csv text !eol
 *.png binary
 *.jpg binary
