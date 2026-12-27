@@ -13,6 +13,11 @@ import cv2 as cv
 import numpy as np
 from skimage.segmentation import watershed
 
+if __package__:
+    from .shape_geometry import COLUMNS, describe
+else:
+    from shape_geometry import COLUMNS, describe
+
 
 def disc(radius):
     r = max(1, int(round(radius)))
@@ -75,11 +80,14 @@ def split_component(binary, scale, min_area, prominence):
     markers = np.zeros_like(padded, dtype=np.int32)
     for k, point in enumerate(seeds, 1):
         markers[point] = k
-    return watershed(-d, markers, mask=padded.astype(bool), connectivity=2)[2:-2, 2:-2]
+    # Stabilise almost tied slopes under different SIMD alignments. Precision
+    # is 0.001 working pixel, only used for assigning the shared boundary.
+    relief = -np.rint(d * 1000).astype(np.int32)
+    return watershed(relief, markers, mask=padded.astype(bool), connectivity=2)[2:-2, 2:-2]
 
 
 def segment(image, um_per_px, *, min_area_um2=100.0, working_um=0.44,
-            prominence_um=0.65, dark=True, diagnostics=None):
+            prominence_um=0.65, dark=True, diagnostics=None, instances=None):
     """Return labels and field QC. Optional diagnostics receives preview arrays."""
     if not all(np.isfinite(v) and v > 0 for v in
                (um_per_px, min_area_um2, working_um, prominence_um)):
@@ -128,6 +136,7 @@ def segment(image, um_per_px, *, min_area_um2=100.0, working_um=0.44,
     count, components, stats, _ = cv.connectedComponentsWithStats(mask, connectivity=8)
     labels = np.zeros((h, w), np.uint16)
     kept = border = tiny = divided = children = 0
+    records = []
     min_px = int(np.ceil(min_area_um2 / scale**2))
     for k in range(1, count):
         x, y, width, height, size = stats[k]
@@ -153,6 +162,13 @@ def segment(image, um_per_px, *, min_area_um2=100.0, working_um=0.44,
             if kept > 65535:
                 raise ValueError("Too many instances for a 16-bit mask.")
             labels[roi][obj] = kept
+            records.append(describe(obj, kept, k, len(sizes) - 1))
+
+    if instances is not None:
+        instances.extend(records)
+    split_objects = sum(r["parts"] > 1 for r in records)
+    possible_merges = sum("possible_merge" in r["cluster_alert"] for r in records)
+    alerted = [r for r in records if r["cluster_alert"] != "none"]
 
     flags = []
     foreground = float(np.mean(mask))
@@ -187,8 +203,15 @@ def segment(image, um_per_px, *, min_area_um2=100.0, working_um=0.44,
         flags.append("few_objects")
     if scale > 1.0:
         flags.append("coarse_pixels")
+    capture_status = "empty" if kept == 0 else ("review" if flags else "ok")
+    if divided:
+        flags.append("cluster_split")
+    if possible_merges:
+        flags.append("possible_merge")
     status = "empty" if kept == 0 else ("review" if flags else "ok")
     qc = dict(status=status, flags="|".join(flags), kept=kept, channel=channel,
+              capture_status=capture_status, cluster_objects=len(alerted),
+              split_objects=split_objects, possible_merges=possible_merges,
               width_px=w, height_px=h, working_um_per_px=float(scale),
               original_width=w0, original_height=h0, um_per_px=float(um_per_px),
               min_area_um2=float(min_area_um2), prominence_um=float(prominence_um),
@@ -212,13 +235,14 @@ def read_field(path):
 def process(row, args):
     key = row["image_id"]
     image = read_field(args.manifest.parent / row["file"])
+    instances = []
     labels, qc = segment(image, float(row["um_per_px"]), min_area_um2=args.min_area_um2,
-                         prominence_um=args.prominence_um, dark=not args.light)
+                         prominence_um=args.prominence_um, dark=not args.light, instances=instances)
     ok, encoded = cv.imencode(".png", labels, [cv.IMWRITE_PNG_COMPRESSION, 2])
     if not ok:
         raise OSError(f"Cannot encode mask for {key}")
     encoded.tofile(args.output / "masks" / (key + ".png"))
-    return dict(image_id=key, **qc)
+    return dict(image_id=key, **qc), instances
 
 
 def main():
@@ -241,7 +265,17 @@ def main():
     (args.output / "masks").mkdir(parents=True, exist_ok=True)
     cv.setNumThreads(1)
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        results = list(pool.map(lambda row: process(row, args), rows))
+        results, details = zip(*pool.map(lambda row: process(row, args), rows))
+    with (args.output / "contours.csv").open("w", newline="", encoding="utf-8") as fp:
+        writer = csv.DictWriter(fp, fieldnames=COLUMNS, lineterminator="\n")
+        writer.writeheader()
+        for key, records in zip(keys, details):
+            writer.writerows(dict(image_id=key, **r) for r in records)
+    splits = sum(r["clusters_split"] for r in results)
+    merges = sum(r["possible_merges"] for r in results)
+    if splits or merges:
+        print(f"CLUSTER ALERT | {splits} components split, {merges} possible residual merges. "
+              "Inspect the flagged contours at higher magnification.")
     with (args.output / "quality.csv").open("w", newline="", encoding="utf-8") as fp:
         writer = csv.DictWriter(fp, fieldnames=results[0].keys(), lineterminator="\n")
         writer.writeheader()

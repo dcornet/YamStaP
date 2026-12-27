@@ -1,0 +1,7 @@
+"image_id","genotype","site","temperature_C","objective","field","shape_method","n_granules","n_clusters_or_irregular","n_ambiguous","n_assigned","coverage_pct","ellipsoidal","polyhedral","round","triangular"
+"Godet_Belep_T60_x10_p1","Belep","Godet","60","x10","p1","geometry",57,4,13,40,70.1754385964912,29,5,2,4
+"Godet_Belep_T60_x10_p2","Belep","Godet","60","x10","p2","geometry",95,27,19,49,51.5789473684211,42,2,2,3
+"Godet_Belep_T60_x10_p3","Belep","Godet","60","x10","p3","geometry",123,43,17,63,51.219512195122,46,7,5,5
+"Godet_Florido_T60_x10_p1","Florido","Godet","60","x10","p1","geometry",103,42,12,49,47.5728155339806,24,3,2,20
+"Godet_Florido_T60_x10_p2","Florido","Godet","60","x10","p2","geometry",122,66,12,44,36.0655737704918,25,3,1,15
+"Godet_Florido_T60_x10_p3","Florido","Godet","60","x10","p3","geometry",123,61,17,45,36.5853658536585,28,4,0,13

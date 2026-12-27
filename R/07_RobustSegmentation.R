@@ -1,5 +1,6 @@
 # Calibrated segmentation and EBImage measurements. Source from the project root.
 source("R/pipeline.R")
+source("R/08_ShapeScreening.R")
 
 # Triage only. An irregular silhouette can be one genuine granule.
 review_contours <- function(g) {
@@ -29,8 +30,13 @@ measure_robust_field <- function(i, images, qc, output_dir) {
   cbind(meta[rep(1L, nrow(m)), ], m)
 }
 
-measure_robust <- function(manifest, output_dir, jobs = 1L, profile = "agroecodiv") {
+measure_robust <- function(manifest, output_dir, jobs = 1L, profile = "agroecodiv",
+                           annotations = NULL, model = NULL, min_vote = 0.60,
+                           min_margin = 0.20, seed = 2023L, ntree = 500L) {
   images <- read_manifest(manifest, profile)
+  points <- if (!is.null(annotations)) read_annotations(annotations, images)
+  if (!is.null(model) && any(images$split == "train"))
+    stop("Use test or predict splits with an existing model.")
   qc <- read.csv(file.path(output_dir, "quality.csv"), colClasses = c(image_id = "character"),
                  na.strings = character())
   stopifnot(identical(images$image_id, qc$image_id), all(images$um_per_px == qc$um_per_px))
@@ -48,6 +54,14 @@ measure_robust <- function(manifest, output_dir, jobs = 1L, profile = "agroecodi
   g <- do.call(rbind, measured)
   if (is.null(g)) stop("No objects retained. Inspect masks and quality.csv.")
   rownames(g) <- NULL
+  features <- read.csv(file.path(output_dir, "contours.csv"),
+                       colClasses = c(image_id = "character"), na.strings = character())
+  stopifnot(identical(features$image_id, g$image_id),
+            identical(features$object_id, g$object_id),
+            sum(features$cluster_alert != "none") == sum(qc$cluster_objects))
+  g <- cbind(g, features[setdiff(names(features), c("image_id", "object_id"))])
+  fit <- assign_shapes(g, points, output_dir, model, min_vote, min_margin, seed, ntree)
+  g <- fit$granules
   tables <- if (profile == "agroecodiv") summarize_fields(g) else summarize_granules(g)
   if (profile == "agroecodiv") {
     # Field medians can only be computed for nonempty images. Make missing
@@ -59,19 +73,36 @@ measure_robust <- function(manifest, output_dir, jobs = 1L, profile = "agroecodi
                            tables$groups, by = keys, all.x = TRUE)
     for (col in c("n_fields", "n_granules"))
       tables$groups[[col]][is.na(tables$groups[[col]])] <- 0L
+    tables$comparison_10x <- subset(tables$groups, objective == "x10")
+    tables$visual_checks_40x <- subset(tables$fields, objective == "x40")
   }
-  tables <- c(list(granules = g, review = review_contours(g)), tables)
+  alerts <- c("image_id", "component_id", "object_id", "parts", "cluster_alert", "x_px", "y_px",
+              "working_um_per_px", "area_um2", "solidity", "notch_depth", "sf1")
+  clusters <- g[g$cluster_alert != "none", alerts]
+  clusters <- clusters[order(!grepl("possible_merge", clusters$cluster_alert),
+                             -clusters$notch_depth), ]
+  tables <- c(list(granules = g, review = review_contours(g), clusters = clusters,
+                   shape_counts = shape_counts(g)), tables)
+  if (!is.null(fit$confusion)) {
+    tables$confusion <- data.frame(observed = rownames(fit$confusion), unclass(fit$confusion))
+  }
   for (name in names(tables))
-    write.csv(tables[[name]], file.path(output_dir, paste0(name, ".csv")), row.names = FALSE)
+    write.csv(tables[[name]], file.path(output_dir, paste0(name, ".csv")), row.names = FALSE, na = "")
+  if (sum(qc$clusters_split) + sum(qc$possible_merges) > 0L)
+    warning("Cluster alert. ", sum(qc$clusters_split), " components split, ",
+            sum(qc$possible_merges), " possible residual merges. See clusters.csv and quality.csv. ",
+            "Check at 40x when available.", call. = FALSE)
   if (any(qc$status != "ok"))
     message("See quality.csv for ", sum(qc$status != "ok"),
             " flagged fields. Nonempty fields are included in summaries.")
-  invisible(c(tables, list(quality = qc)))
+  invisible(c(tables, list(quality = qc, model = fit$model)))
 }
 
 run_robust <- function(manifest = "data/example/images.csv", output_dir = "out/example/robust",
                        jobs = 2L, min_area_um2 = 100, prominence_um = 0.65, dark = TRUE,
-                       profile = c("agroecodiv", "standard")) {
+                       profile = c("agroecodiv", "standard"), annotations = NULL,
+                       model = NULL, min_vote = 0.60, min_margin = 0.20,
+                       seed = 2023L, ntree = 500L) {
   profile <- match.arg(profile)
   read_manifest(manifest, profile)
   stopifnot(length(jobs) == 1L, jobs >= 1L, as.integer(jobs) == jobs)
@@ -81,5 +112,6 @@ run_robust <- function(manifest = "data/example/images.csv", output_dir = "out/e
             format(prominence_um, decimal.mark = "."), if (!dark) "--light")
   status <- system2(Sys.getenv("YAMSTAP_PYTHON", "python"), args)
   if (status != 0L) stop("Segmentation failed. Check Python dependencies and input images.")
-  measure_robust(manifest, output_dir, jobs, profile)
+  measure_robust(manifest, output_dir, jobs, profile, annotations, model,
+                 min_vote, min_margin, seed, ntree)
 }

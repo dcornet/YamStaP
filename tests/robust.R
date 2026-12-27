@@ -3,9 +3,27 @@
 source("R/07_RobustSegmentation.R")
 check_robust <- function() {
   output <- tempfile("robust_results")
-  z <- run_robust(output_dir = output)
+  warned <- FALSE
+  z <- withCallingHandlers(run_robust(output_dir = output), warning = function(w) {
+    if (grepl("Cluster alert", conditionMessage(w), fixed = TRUE)) {
+      warned <<- TRUE
+      invokeRestart("muffleWarning")
+    }
+  })
   expected <- read.csv("out/example/robust/fields.csv")
   q <- z$quality
+  g <- z$granules
+  stopifnot(warned, sum(q$cluster_objects) == nrow(z$clusters),
+            all(q$status[q$cluster_objects > 0] == "review"),
+            all(is.na(g$shape_call[g$cluster_alert != "none"])),
+            all(is.na(g$shape_call[g$objective == "x40"])),
+            all(g$shape_status[g$objective == "x40"] == "visual_only"),
+            nrow(z$comparison_10x) == 2, all(z$comparison_10x$objective == "x10"),
+            all(z$visual_checks_40x$objective == "x40"),
+            all(z$shape_counts$objective == "x10"),
+            all(rowSums(z$shape_counts[names(shape_colors)]) == z$shape_counts$n_assigned),
+            all(with(z$shape_counts, n_granules == n_assigned + n_ambiguous + n_clusters_or_irregular)),
+            setequal(na.omit(g$shape_call), names(shape_colors)))
   stopifnot(nrow(q) == 12, all(q$kept > 0), sum(q$kept) == nrow(z$granules),
             all(q$working_um_per_px == 0.44), all(q$channel == "green"),
             all(q$width_px == ifelse(grepl("x40", q$image_id), 640, 2560)),

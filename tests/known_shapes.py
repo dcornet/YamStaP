@@ -91,12 +91,22 @@ def compare(actual, target, tolerance_px, context):
 def run(groups, pitch, slope, rejected=()):
     accepted = [item for group in groups for item in group]
     bgr = image(accepted + list(rejected), pitch, slope)
-    labels, qc = segment(bgr, pitch)
+    records = []
+    labels, qc = segment(bgr, pitch, instances=records)
     desc = f"pitch {pitch}, slope {slope}, {len(accepted)} targets"
     assert labels.dtype == np.uint16 and labels.shape == (HEIGHT, WIDTH), desc
     ids = [labels[y, x] for x, y, *_ in accepted]
     found = np.unique(labels[labels > 0])
     assert len(found) == len(accepted), f"{desc}: found {len(found)}, QC {qc}"
+    assert [r["object_id"] for r in records] == list(range(1, len(found)+1))
+    if groups == [PAIR, CLUSTER]:
+        assert qc["clusters_split"] == 2 and qc["split_objects"] == 5
+        assert qc["status"] == "review" and "cluster_split" in qc["flags"]
+        assert sorted(r["parts"] for r in records) == [2, 2, 3, 3, 3]
+        assert len({r["component_id"] for r in records}) == 2
+        assert all("split" in r["cluster_alert"] for r in records)
+    elif groups:
+        assert not qc["cluster_objects"], f"False cluster alert {qc}"
     assert set(ids) == set(found), f"{desc}: lost or merged centres {ids}"
     assert all(labels[y, x] == 0 for x, y, *_ in rejected), f"{desc}: false positives"
     if not groups:
@@ -136,6 +146,11 @@ def main():
     dense = [[(x, y, 34, 33, 0, 0)] for x in range(41, 630, 79)
              for y in range(42, 460, 78)]
     run(dense, STEP, 0.12)
+    # Suppress the split deliberately. The unresolved waist must still warn.
+    records = []
+    _, qc = segment(image(PAIR, STEP, 0), STEP, prominence_um=50, instances=records)
+    assert qc["possible_merges"] == 1 and qc["clusters_split"] == 0
+    assert records[0]["cluster_alert"] == "possible_merge"
     for level in (0, 130, 255):
         labels, qc = segment(np.full((480, 640), level, np.uint8), STEP)
         assert qc["status"] == "empty" and not labels.any()

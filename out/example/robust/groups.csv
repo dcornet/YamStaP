@@ -1,5 +1,5 @@
 "site","genotype","temperature_C","objective","n_acquired","n_empty","n_review","n_fields","n_granules","median_field_area_um2","mad_field_area_um2"
-"Godet","Belep","60","x10",3,0,0,3,275,838.288,11.4224
+"Godet","Belep","60","x10",3,0,3,3,275,838.288,7.93760000000009
 "Godet","Belep","60","x40",3,0,0,3,16,987.7472,40.6560000000001
-"Godet","Florido","60","x10",3,0,0,3,348,705.5752,15.7784
-"Godet","Florido","60","x40",3,0,0,3,29,628.0384,10.1639999999999
+"Godet","Florido","60","x10",3,0,3,3,348,705.5752,15.7784
+"Godet","Florido","60","x40",3,0,3,3,29,628.0384,10.1639999999999

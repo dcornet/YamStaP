@@ -6,4 +6,6 @@ if (!length(args)) {
 } else if (length(args) == 2L) {
   robust_result <- run_robust(args[1], args[2])
 } else stop("Usage: Rscript run_robust.R [manifest output_dir]")
-print(if (is.null(robust_result$groups)) robust_result$genotypes else robust_result$groups)
+message("Use 10x to compare varieties. Use 40x to inspect contacts and boundaries.")
+print(robust_result$comparison_10x)
+print(robust_result$shape_counts)
