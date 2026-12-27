@@ -9,3 +9,9 @@ if (!length(args)) {
 message("Use 10x to compare varieties. Use 40x to inspect contacts and boundaries.")
 print(robust_result$comparison_10x)
 print(robust_result$shape_counts)
+print(robust_result$shape_run)
+if (!is.null(robust_result$shape_metrics)) {
+  print(robust_result$shape_metrics)
+} else {
+  message("No labelled test set. Coverage is available, accuracy is unknown.")
+}

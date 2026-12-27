@@ -51,15 +51,19 @@ assign_shapes <- function(g, points = NULL, output_dir = NULL, model = NULL,
   eligible <- g$shape_status == "pending"
   g$shape_candidate <- g$shape_call <- NA_character_
   confusion <- NULL
-  if (is.null(points) && is.null(model)) {
+  # Test-only annotations score the geometric rule without fitting a forest.
+  if (!is.null(points)) {
+    g <- shape_points(g, points, output_dir)
+    if (any(!eligible & !is.na(g$shape)))
+      stop("A label targets a flagged contour or a visual-only image. Review the annotation.")
+  }
+  if (is.null(model) && (is.null(points) || !any(g$split == "train"))) {
     g$shape_method <- "geometry"
     rule <- screen_shapes(g)
     g$shape_candidate[eligible] <- rule$candidate[eligible]
     g$shape_status[eligible] <- ifelse(rule$stable[eligible], "provisional", "ambiguous")
   } else {
-    g <- shape_points(g, points, output_dir)
-    if (any(!eligible & !is.na(g$shape)))
-      stop("A label targets a flagged contour or a visual-only image. Review the annotation.")
+    if (is.null(points)) g$shape <- NA_character_
     g$shape_method <- "forest"
     if (any(eligible)) {
       z <- classify_granules(g[eligible, ], model, seed, ntree, features = contour_features,

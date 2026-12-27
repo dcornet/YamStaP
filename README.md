@@ -6,7 +6,7 @@ Measure projected area and screen the shapes of starch granules in yam (*Dioscor
 
 ![A rectangle in the Florido 10× field locates the same region at 40× with its detected contours and scale bars](./docs/Objectives.png)
 
-[Run the example](#run-the-example) · [Compare at 10×](#compare-varieties) · [Check clusters](#check-clusters) · [Classify shapes](#classify-shapes) · [Test capture conditions](#test-capture-conditions) · [Methods](./docs/Methods.md) · [Historical workflow](./docs/Archive.md)
+[Run the example](#run-the-example) · [Compare at 10×](#compare-varieties) · [Check clusters](#check-clusters) · [Shape algorithms](#classify-shapes) · [Accuracy by class](#classification-performance) · [Test capture conditions](#test-capture-conditions) · [Methods](./docs/Methods.md) · [Historical workflow](./docs/Archive.md)
 
 ## Run the example
 
@@ -16,6 +16,7 @@ Open [YamStaP.Rproj](./YamStaP.Rproj) in RStudio. After [installing the dependen
 source("run_robust.R")
 robust_result$comparison_10x
 head(robust_result$clusters)
+robust_result$shape_run
 robust_result$shape_counts
 ```
 
@@ -60,13 +61,44 @@ Find the image and `object_id` in [clusters.csv](./out/example/robust/clusters.c
 
 ## Classify shapes
 
+**The bundled example uses geometric rules.** Check [shape_run.csv](./out/example/robust/shape_run.csv) for the method, inputs, settings and number of labelled test objects in your run. The Godet images have no reference shape labels, so their classification accuracy and balanced accuracy are **unknown**.
+
 ![Four real isolated 10× granules with contours, object IDs, measured areas and provisional shape labels](./docs/Shapes.png)
 
-**Without expert labels**, the [geometry screen](./R/08_ShapeScreening.R) uses axis ratio, how tightly the outline fits a triangle or rectangle, and repeated variations in radius around the contour. It proposes a shape only when nearby thresholds agree.
+| Which analysis? | Algorithm and inputs | How a shape is assigned |
+|---|---|---|
+| `run_robust.R` on the example | [Geometric rules](./R/08_ShapeScreening.R) on seven measurements | Test for a triangular outline, then facets, then separate round from ellipsoidal. All three threshold settings must agree. |
+| `run_robust()` with labelled training tubers | [Balanced random forest](./R/03_ClassifyShapes.R) on 13 dimensionless measurements | By default, 500 trees, 3 predictors per split and equal samples per class. Require at least 60% of votes and a lead of at least 20 percentage points. |
+| [Houngbo et al.](https://doi.org/10.1002/jsfa.12861) | Published random forest on six selected descriptors | The paper supplies the validation counts below. The fitted forest is unavailable in this repository. |
 
-Of 623 objects at 10×, **290 receive a provisional shape**, 90 remain ambiguous and 243 have cluster alerts. The 290 proposals comprise 194 ellipsoidal, 60 triangular, 24 polyhedral and 12 round outlines. Coverage varies by field, so these counts cannot establish the biological frequency of each shape.
+**Which measurements matter?** The rules use the minor/major axis ratio, triangle and rectangle fill fractions and four radial harmonics (H3–H6) that detect repeated features around the outline. The supervised forest adds the radius ratio, radius coefficient of variation, SF1, solidity, indentation depth and variation in the normalised radial profile. [See the exact thresholds and predictor definitions](./docs/Methods.md#provisional-shape-screen).
 
-**With labelled tubers**, a [balanced random forest](./R/03_ClassifyShapes.R) uses 13 dimensionless descriptors. It reports class votes and withholds decisions when the leading classes are too close. [Train and evaluate on separate tubers](./docs/Methods.md#supervised-classification). The [2018 classifier](./docs/Methods.md#legacy-shape-labels) uses a separate vocabulary.
+**Coverage at 10×** is 290/623 (46.55%). The screen proposes 194 ellipsoidal, 60 triangular, 24 polyhedral and 12 round shapes. It withholds 243 contacts and 90 ambiguous cases. [Counts by field](./out/example/robust/shape_counts.csv) show where coverage is lowest.
+
+## Classification performance
+
+### Published validation
+
+[Houngbo et al., Fig. 3B](https://doi.org/10.1002/jsfa.12861) evaluated 128 granules after calibration on 384. The authors selected **six predictors** by Gini importance from 13 measurements. They used radius standard deviation, eccentricity, minimum/maximum radius ratio, minor/major axis ratio and shape factors SF1 and SF2.
+
+**Accuracy and balanced accuracy both equal 82.03%** from the figure. Each class contributes 32 reference grains. The article text reports 82.81%, one additional correct prediction. The matrix and the four published class recalls agree on 105/128. These scores apply only to the published model.
+
+![Recalculated validation matrix of the published random forest showing 105 correct classifications and the lowest recall for polyhedral grains](./docs/ShapeValidation.png)
+
+| Reference class | Correct | Class recall | Precision | F1 | One-vs-rest accuracy |
+|---|---:|---:|---:|---:|---:|
+| Ellipsoidal | 30/32 | 93.75% | 78.95% | 85.71% | 92.19% |
+| Polyhedral | 20/32 | 62.50% | 76.92% | 68.97% | 85.94% |
+| Round | 31/32 | 96.88% | 93.94% | 95.38% | 97.66% |
+| Triangular | 24/32 | 75.00% | 77.42% | 76.19% | 88.28% |
+
+**Class recall** answers “Of the grains of this shape, how many were recognised?” Balanced accuracy is the mean of the four recalls. One-vs-rest accuracy also counts correct exclusions. For instance, the forest recognised 20 of 32 polyhedral grains and correctly excluded 90 of 96 others. [Source counts](./docs/validation/houngbo_3b.csv) · [All scores](./docs/validation/houngbo_by_class.csv) · [Recalculate](./docs/illustrate_validation.R)
+
+### Evaluate your own run
+
+Supply independent `test` tubers with expert labels. Test labels alone evaluate the geometric rules. Adding labelled `train` tubers fits the forest and evaluates both methods on the same test grains. Read `shape_metrics.csv` for overall scores, `shape_by_class.csv` for class results and `shape_confusion.csv` for errors. Each report separates the leading prediction on every eligible test grain from the subset retained after uncertainty checks.
+
+[Evaluation instructions](./docs/Methods.md#evaluate-on-labelled-tubers) · [Separate 2018 benchmark with different shape classes](./docs/Methods.md#legacy-shape-labels)
 
 ## Test capture conditions
 

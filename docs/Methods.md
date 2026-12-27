@@ -72,11 +72,25 @@ For each retained object, [shape_geometry.py](../tools/shape_geometry.py) comput
 
 ## Provisional shape screen
 
-[Shape screening](../R/08_ShapeScreening.R) uses the convex envelope after removing elongation by the covariance of the silhouette. It samples 128 radial distances at equal angles. Fourier magnitudes H3 to H6 describe how often a pattern repeats around the outline, independently of image rotation. The triangle and box fill fractions use minimum enclosing shapes.
+[Shape screening](../R/08_ShapeScreening.R) first excludes contacts, objects with SF1 above 1.12 and 40× inspection fields. The [example run](../out/example/robust/shape_run.csv) has 380 eligible 10× objects. Of these, 290 pass the agreement check (76.32% of eligible objects, 46.55% of all 623 detections).
 
-The central rule tests H3 ≥ 0.070, H3 ≥ 1.25 × H4–6 and triangle fill ≥ 0.67 first, where H4–6 is the Euclidean norm of harmonics 4 to 6. This suggests a triangular outline. A large higher harmonic or a close rectangular fit suggests a polyhedral outline. Remaining contours with minor/major axis ratio ≥ 0.86 are screened as round, the others as ellipsoidal.
+### Seven measurements and three threshold settings
 
-The algorithm also tests two neighbouring sets of thresholds. Only three-way agreement yields a provisional `shape_call`. Otherwise the central suggestion remains in `shape_candidate` and `shape_status` is `ambiguous`. Threshold stability is a sensitivity check. No probability or measured biological accuracy is implied.
+The [geometry code](../tools/shape_geometry.py) uses the minor/major axis ratio, the fraction of the minimum enclosing triangle and rectangle filled by the outline, and four Fourier magnitudes. To separate elongation from repeated facets, it normalises the convex envelope by the area covariance and samples its radius at 128 equally spaced angles. H3 through H6 measure how strongly the radius repeats three through six times per turn. Let **H = √(H4² + H5² + H6²)**.
+
+Read each column from top to bottom. The first matching condition gives that column's prediction. The polyhedral rule needs either its harmonic condition or its rectangle condition.
+
+| Class and condition | Lower thresholds | Central | Higher thresholds |
+|---|---:|---:|---:|
+| Triangular if H3 ≥ 1.25 H and both minima below are met | | | |
+| Minimum H3 | 0.062 | 0.070 | 0.078 |
+| Minimum triangle fill | 0.66 | 0.67 | 0.68 |
+| Polyhedral if H ≥ 0.8 H3 and H reaches this minimum | 0.040 | 0.045 | 0.050 |
+| Also polyhedral if rectangle fill reaches this minimum | 0.82 | 0.83 | 0.84 |
+| Round if axis ratio reaches this minimum | 0.835 | 0.860 | 0.885 |
+| Ellipsoidal | Otherwise | Otherwise | Otherwise |
+
+The central suggestion is `shape_candidate`. Three-way agreement yields a provisional `shape_call`. Otherwise the pipeline leaves the call blank and sets `shape_status` to `ambiguous`. Threshold stability is a sensitivity check. The rules have no fitted weights or class probabilities.
 
 ## Supervised classification
 
@@ -92,9 +106,52 @@ next_batch <- run_robust("data/local/new_fields.csv", "out/local/predictions",
                          profile = "standard", model = readRDS("out/local/training/forest.rds"))
 ```
 
-The [random forest](../R/03_ClassifyShapes.R) draws equal numbers per class for each of 500 trees. It uses 13 dimensionless predictors from the mask, including normalised radial variation, axis and radius ratios, SF1, solidity, indentation, triangle and rectangle fill, radial profile variation and four harmonics. Size and acquisition identifiers stay out of the model. The six-feature historical forest remains available through [run_pipeline](../R/pipeline.R).
+The [balanced random forest](../R/03_ClassifyShapes.R) draws as many observations per class as the minority class contains, with replacement for each of 500 trees. Defaults are seed 2023, three candidate predictors per split (floor of √13) and terminal node size 1. A supplied model retains its own features and tree settings. [shape_run.csv](../out/example/robust/shape_run.csv) lists the method and parameters actually used.
 
-The forest stores votes by class and the margin over the runner-up. The default `min_vote = 0.60` and `min_margin = 0.20` withhold uncertain assignments. Tune these limits with independent annotations. Votes are fractions of trees. The confusion table uses the leading class on **all eligible labelled test objects**, including low-margin cases. Inspect coverage alongside it. Training predictions do not estimate generalisation. Neither method assigns a class to a flagged contact, SF1 outlier or 40× inspection region.
+| Inputs | Columns | Meaning |
+|---|---|---|
+| 7 shared with the geometry screen | `axis_ratio`, `triangle_fill`, `box_fill`, `harmonic_3` through `harmonic_6` | Elongation, enclosure and radial patterns |
+| 2 radial ratios | `radius_ratio`, `radius_cv` | Minimum / maximum and standard deviation / mean radius |
+| 2 area ratios | `sf1`, `solidity` | Equivalent ellipse / object area and contour / hull area |
+| 2 boundary features | `notch_depth`, `radial_cv` | Deepest indentation / equivalent radius and variation in the normalised radial profile |
+
+The winning class must get at least `min_vote = 0.60` of tree votes and exceed the runner-up by at least `min_margin = 0.20`. Votes are fractions of trees. Tune these limits without consulting the final test set. Size, genotype and acquisition metadata stay out of the model.
+
+## Evaluate on labelled tubers
+
+Use a separate output folder for each run. Include every field of a tuber in a single split and keep test annotations independent of the model and the rule thresholds. The example manifest lacks tuber identifiers and expert labels. Use a standard manifest as described above.
+
+- **Rules only.** Set labelled images to `test`, all other images to `predict`, omit the model and pass `annotations`. The pipeline scores the geometry screen without fitting trees.
+- **New forest.** Include annotated `train` and `test` tubers. YamStaP evaluates both the forest and the rules on exactly the same eligible test grains.
+- **Saved forest.** Supply the saved model, test labels and no training fields. Check that the test tubers were absent from training. The workflow checks the recorded training units when available.
+
+```r
+fit$shape_run
+fit$shape_metrics
+subset(fit$shape_by_class, stage == "candidate",
+       select = c(method, class, support, recall, precision, f1, accuracy_ovr))
+fit$shape_confusion
+```
+
+[The scoring code](../R/10_ShapePerformance.R) writes three tables only when test labels exist. They describe classification on eligible objects. Missed detections and clusters are outside that evaluation. Each grain has equal weight.
+
+| Output | How to read it |
+|---|---|
+| `shape_metrics.csv` | Accuracy = correct / evaluated. Balanced accuracy = arithmetic mean of four class recalls. Macro F1 = mean class F1. |
+| `shape_by_class.csv` | Support, predictions, true and false positives and negatives, recall, precision, specificity, F1, one-vs-rest accuracy and one-vs-rest balanced accuracy. |
+| `shape_confusion.csv` | Observed classes in rows, predictions in columns. The original `confusion.csv` remains the forest's leading-class matrix. |
+
+Compare the **candidate** stage on all eligible test objects with the **accepted** stage on the subset retained after uncertainty checks. Coverage is evaluated / eligible at each stage. The accepted score can improve simply because difficult examples are withheld. Always check class support and coverage. Missing denominators yield blank values. Four-class balanced accuracy and macro F1 require all four observed classes.
+
+For one class, recall = TP / (TP + FN), precision = TP / (TP + FP), specificity = TN / (TN + FP), and F1 = 2 TP / (2 TP + FP + FN). One-vs-rest accuracy counts TP and TN over all evaluated cases. Its balanced version averages recall and specificity. These two one-vs-rest measures differ from the four-class balanced accuracy.
+
+## Published model
+
+[Houngbo et al.](https://doi.org/10.1002/jsfa.12861) selected six of 13 predictors by mean decrease in Gini impurity. The corresponding historical columns are `radius_sd_um`, `eccentricity`, `radius_ratio`, `axis_ratio`, `sf1` and `sf2_um2`. The [six-feature R pipeline](../R/pipeline.R) can fit these variables on supplied labels. The fitted publication model and original individual labels are unavailable here. The robust forest uses the 13 dimensionless features listed above.
+
+The article used 96 calibration and 32 validation grains per class. We transcribed [Figure 3B](./validation/houngbo_3b.csv) with reference classes in rows, transposing the original figure. [The calculations](./illustrate_validation.R) give [105/128 correct, 82.03% balanced accuracy and 81.56% macro F1](./validation/houngbo_overall.csv). The text reports 82.81% accuracy. The four reported class recalls agree with the figure. The one-grain discrepancy cannot be resolved from these published aggregates.
+
+[Class scores and denominators](./validation/houngbo_by_class.csv) · [Validation chart](./ShapeValidation.png)
 
 ## Legacy shape labels
 
@@ -111,6 +168,18 @@ historical$cv_scores
 historical$validation_scores
 ```
 
+The 2018 LDA uses normalised dispersion, minimum/maximum radius ratio and eccentricity. Its balanced forest adds radius coefficient of variation and SF1. The analysis retains 153 of 156 reference rows after removing one missing label and two conflicting records. Each prediction excludes the current historical variety identifier from training, pooling both objectives for the other varieties. The second archive contributes no training data.
+
+| Evaluation | Method | Accuracy | Balanced accuracy | Elongated recall | Oval recall | Round recall | Triangular recall |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 153 reference grains | LDA | 84.97% | 84.95% | 87.18% | 89.47% | 92.11% | 71.05% |
+| 153 reference grains | Forest | 89.54% | 89.54% | 89.74% | 84.21% | 89.47% | 94.74% |
+| 20 of those grains at 10× | Both | 85.00% | 84.52% | 5/7 | 5/5 | 5/5 | 2/3 |
+| 6,627 additional 40× records | LDA | 65.35% | 63.87% | 54.80% | 62.04% | 65.75% | 72.88% |
+| 6,627 additional 40× records | Forest | 61.64% | 66.07% | 72.77% | 55.27% | 77.93% | 58.30% |
+
+The small 10× subset belongs to the first evaluation. The 40× transfer check uses intact observations with one of the four historical labels. The source includes nine pairs with identical measurements and centres, two with conflicting labels. Counts in the table retain these rows. Historical variety names may include unresolved synonyms. Treat this check as evidence about transfer between collections. These scores cannot validate the four current classes. See `cv_by_class.csv` and `validation_by_class.csv` for the detailed denominators.
+
 ## Reproducibility
 
 Run these commands from the repository root after installing the [dependencies](../README.md#installation). Python needs the Rscript executable on PATH or the `--rscript` option for the perturbation tests. The R and Python methods receive the same pixels decoded by R in those tests. The production JPEG decoder can differ slightly.
@@ -125,6 +194,8 @@ python tests/known_shapes.py
 python tests/repeatability.py
 Rscript tests/robust.R
 Rscript tests/shape_classifier.R
+Rscript tests/shape_metrics.R
+Rscript docs/illustrate_validation.R
 Rscript tests/check.R
 Rscript docs/illustrate_objectives.R
 Rscript docs/illustrate_clusters.R

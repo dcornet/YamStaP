@@ -1,6 +1,7 @@
 # Calibrated segmentation and EBImage measurements. Source from the project root.
 source("R/pipeline.R")
 source("R/08_ShapeScreening.R")
+source("R/10_ShapePerformance.R")
 
 # Triage only. An irregular silhouette can be one genuine granule.
 review_contours <- function(g) {
@@ -82,10 +83,15 @@ measure_robust <- function(manifest, output_dir, jobs = 1L, profile = "agroecodi
   clusters <- clusters[order(!grepl("possible_merge", clusters$cluster_alert),
                              -clusters$notch_depth), ]
   tables <- c(list(granules = g, review = review_contours(g), clusters = clusters,
-                   shape_counts = shape_counts(g)), tables)
+                   shape_counts = shape_counts(g),
+                   shape_run = shape_run(g, fit$model, min_vote, min_margin)),
+              evaluate_shapes(g), tables)
   if (!is.null(fit$confusion)) {
     tables$confusion <- data.frame(observed = rownames(fit$confusion), unclass(fit$confusion))
   }
+  previous <- setdiff(c("confusion", "shape_metrics", "shape_by_class", "shape_confusion"), names(tables))
+  if (any(file.exists(file.path(output_dir, paste0(previous, ".csv")))))
+    warning("Older evaluation files remain in this folder. Use a separate output directory per run.")
   for (name in names(tables))
     write.csv(tables[[name]], file.path(output_dir, paste0(name, ".csv")), row.names = FALSE, na = "")
   if (sum(qc$clusters_split) + sum(qc$possible_merges) > 0L)

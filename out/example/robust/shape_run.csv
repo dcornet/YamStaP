@@ -1,0 +1,2 @@
+"method","features","ntree","mtry","min_vote","min_margin","measured","eligible","assigned","coverage","labelled_test"
+"geometry","axis_ratio|triangle_fill|box_fill|harmonic_3|harmonic_4|harmonic_5|harmonic_6",,,,,623,380,290,0.465489566613162,0

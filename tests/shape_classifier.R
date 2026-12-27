@@ -15,6 +15,26 @@ local({
             length(attr(fit$model, "shape_features")) == 13L,
             all(abs(rowSums(g[paste0("vote_", names(shape_colors))]) - 1) < 1e-8))
   print(cm)
+  stopifnot(fit$shape_run$method == "forest", fit$shape_run$ntree == 150L,
+            fit$shape_run$mtry == 3, fit$shape_run$labelled_test == 128L,
+            nrow(fit$shape_metrics) == 4L, nrow(fit$shape_by_class) == 16L,
+            all(fit$shape_metrics$eligible == 128L),
+            all(file.exists(file.path(dest, paste0(c("shape_metrics", "shape_by_class",
+                                                      "shape_confusion"), ".csv")))))
+  raw <- subset(fit$shape_metrics, method == "forest" & stage == "candidate")
+  stopifnot(raw$correct == sum(diag(as.matrix(cm[-1]))), raw$n == 128)
+  # With test labels only the rules can be checked without fitting any trees.
+  index <- read.csv(manifest)
+  index$split[index$split == "train"] <- "predict"
+  write.csv(index, manifest, row.names = FALSE)
+  points <- read.csv(annotations)
+  points <- points[points$image_id %in% index$image_id[index$split == "test"], ]
+  write.csv(points, annotations, row.names = FALSE)
+  rules <- suppressWarnings(measure_robust(manifest, dest, profile = "standard",
+                                           annotations = annotations))
+  stopifnot(is.null(rules$model), rules$shape_run$method == "geometry",
+            identical(rules$shape_metrics$correct,
+                      subset(fit$shape_metrics, method == "geometry")$correct))
   # Held-out labels cannot enter training. Also check saved-model inference.
   g$shape[g$split == "test"] <- "round"
   z <- classify_granules(g, seed = 2023L, ntree = 150L, features = contour_features, balanced = TRUE)

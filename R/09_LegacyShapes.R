@@ -6,6 +6,8 @@
 # run_legacy_shapes("path/to/ShapeLDA.RDS", read.csv("out/example/robust/granules.csv"),
 #                   "out/local/legacy_shapes", validation = "path/to/StarchShape40.csv")
 
+source("R/10_ShapePerformance.R")
+
 run_legacy_shapes <- function(reference, granules, output_dir = "out/local/legacy_shapes",
                               validation = NULL) {
   if (!requireNamespace("MASS", quietly = TRUE) ||
@@ -104,22 +106,20 @@ run_legacy_shapes <- function(reference, granules, output_dir = "out/local/legac
     }))
   }
   cv <- grouped_predictions(x, group, y, reference$Zoom[keep], keep)
-  metrics <- function(method, zoom, data = cv) {
-    sub <- if (zoom == "all") data else data[data$zoom == zoom, , drop = FALSE]
-    tab <- confusion_table(method, sub)
-    data.frame(method = method, zoom = zoom, n = sum(tab), varieties = length(unique(sub$variety)),
-               correct = sum(diag(tab)), accuracy = sum(diag(tab)) / sum(tab),
-               balanced_accuracy = mean(diag(tab) / rowSums(tab), na.rm = TRUE),
-               macro_f1 = mean(2 * diag(tab) / (rowSums(tab) + colSums(tab)), na.rm = TRUE))
-  }
   confusion_table <- function(method, data) {
     pred <- factor(data[[paste0(method, "_class")]], levels = classes)
     table(observed = data$observed, predicted = pred)
   }
   methods <- c("lda", "rf")
-  scores <- do.call(rbind, lapply(methods, function(m)
-    do.call(rbind, lapply(c("all", sort(unique(as.character(cv$zoom)))), function(z)
-      metrics(m, z)))))
+  summarise_models <- function(data, zooms, level) {
+    do.call(rbind, lapply(methods, function(m) do.call(rbind, lapply(zooms, function(z) {
+      sub <- if (z == "all") data else data[data$zoom == z, , drop = FALSE]
+      metrics <- shape_metrics(confusion_table(m, sub))
+      data.frame(method = m, zoom = z, varieties = length(unique(sub$variety)), metrics[[level]])
+    }))))
+  }
+  zooms <- c("all", sort(unique(as.character(cv$zoom))))
+  scores <- summarise_models(cv, zooms, "overall")
   confusion <- function(data) do.call(rbind, lapply(methods, function(m)
     data.frame(method = m, as.data.frame(confusion_table(m, data)))))
 
@@ -146,6 +146,7 @@ run_legacy_shapes <- function(reference, granules, output_dir = "out/local/legac
     data.frame(method = m, as.data.frame(tab), fraction = as.vector(prop.table(tab, 1)))
   }))
   results <- list(reference_qc = reference_qc, cv_scores = scores, cv_confusion = confusion(cv),
+                  cv_by_class = summarise_models(cv, zooms, "by_class"),
                   cv_predictions = cv, eligibility = eligibility, predictions = predictions,
                   predicted_counts = counts)
   if (!is.null(validation)) {
@@ -172,7 +173,8 @@ run_legacy_shapes <- function(reference, granules, output_dir = "out/local/legac
                                  truth[selected], validation$Zoom[selected], selected)
     results$validation_qc <- data.frame(total = nrow(validation), four_classes = sum(four),
                                          intact = sum(four & intact), retained = length(selected))
-    results$validation_scores <- do.call(rbind, lapply(methods, metrics, zoom = "x40", data = check))
+    results$validation_scores <- summarise_models(check, "x40", "overall")
+    results$validation_by_class <- summarise_models(check, "x40", "by_class")
     results$validation_confusion <- confusion(check)
     results$validation_predictions <- check
   }

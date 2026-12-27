@@ -35,6 +35,8 @@ if (!length(args)) {
     }
   }
   check_scores(cv, result$cv_scores, result$cv_confusion)
+  stopifnot(nrow(result$cv_by_class) == 24L,
+            all(subset(result$cv_by_class, zoom == "x10" & method == "rf")$support == c(7, 5, 5, 3)))
   p <- result$predictions
   eligible <- with(g, which(objective == "x10" & cluster_alert == "none" & sf1 <= 1.12))
   stopifnot(nrow(p) == length(eligible), all(p$image_id == g$image_id[eligible]),
@@ -48,6 +50,8 @@ if (!length(args)) {
     stopifnot(result$validation_qc$total == 9028L, nrow(v) == 6627L, all(v$zoom == "x40"),
               !anyDuplicated(v$reference_row), all(v$observed %in% levels(cv$observed)))
     check_scores(v, result$validation_scores, result$validation_confusion)
+    stopifnot(nrow(result$validation_by_class) == 8L,
+              all(subset(result$validation_by_class, method == "rf")$support == c(885, 2553, 870, 2319)))
     print(result$validation_scores)
   }
   stopifnot(all(file.exists(file.path(output, paste0(names(result), ".csv")))))
