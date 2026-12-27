@@ -5,6 +5,7 @@ local({
   root <- tempfile("label_tests")
   generate_fixture(root)
   manifest <- file.path(root, "images.csv")
+  write.csv(transform(read.csv(manifest), objective = "x10"), manifest, row.names = FALSE)
   annotations <- file.path(root, "labels.csv")
   dest <- file.path(root, "robust")
   fit <- run_robust(manifest, dest, profile = "standard", annotations = annotations, ntree = 150L)
@@ -23,6 +24,11 @@ local({
                                                       "shape_confusion"), ".csv")))))
   raw <- subset(fit$shape_metrics, method == "forest" & stage == "candidate")
   stopifnot(raw$correct == sum(diag(as.matrix(cm[-1]))), raw$n == 128)
+  p <- fit$phenotypes
+  stopifnot(all(p$shape_method == "forest"), sum(p$n_units) == 8,
+            sum(p$n_granules[p$split == "test"]) == 128,
+            sum(p$n_granules[p$split == "train"]) == 384,
+            sum(p$n_assigned) == sum(!is.na(g$shape_call)))
   # With test labels only the rules can be checked without fitting any trees.
   index <- read.csv(manifest)
   index$split[index$split == "train"] <- "predict"

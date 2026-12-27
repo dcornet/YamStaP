@@ -7,7 +7,8 @@ for (script in c("01_SegmentGranules", "02_MeasureGranules", "03_ClassifyShapes"
 }
 
 read_manifest <- function(path, profile = "standard") {
-  images <- read.csv(path, colClasses = "character", na.strings = character())
+  images <- read.csv(path, colClasses = "character", na.strings = character(),
+                     fileEncoding = "UTF-8-BOM")
   archive <- profile == "agroecodiv"
   required <- c("image_id", "file", "genotype", "um_per_px",
                 if (archive) c("site", "temperature_C", "objective", "field") else "tuber")
@@ -21,6 +22,7 @@ read_manifest <- function(path, profile = "standard") {
   if (any(!images$split %in% c("train", "test", "predict")))
     stop("Use train, test or predict in split.")
   if (anyDuplicated(images$image_id)) stop("Duplicated image_id in manifest.")
+  if (.Platform$OS.type == "windows") images$file <- chartr("\\", "/", images$file)
   relative <- !grepl("^(/|[A-Za-z]:/)", images$file)
   images$file[relative] <- file.path(dirname(path), images$file[relative])
   images$file <- normalizePath(images$file, mustWork = TRUE)
@@ -40,7 +42,8 @@ read_manifest <- function(path, profile = "standard") {
 }
 
 read_annotations <- function(path, images) {
-  points <- read.csv(path, colClasses = "character")
+  points <- read.csv(path, colClasses = "character", na.strings = character(),
+                     fileEncoding = "UTF-8-BOM")
   if (!nrow(points) || !all(c("image_id", "x_px", "y_px", "shape") %in% names(points)))
     stop("Annotations require image_id, x_px, y_px and shape.")
   if (any(!points$image_id %in% images$image_id)) stop("Unknown image_id in annotations.")

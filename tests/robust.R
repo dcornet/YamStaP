@@ -43,14 +43,18 @@ check_robust <- function() {
               all(abs(sizes * 0.44^2 - measured$area_um2) < 1e-8))
   }
   # Check the alternative manifest format and a higher size floor.
-  manifest <- read.csv("data/example/images.csv")[7, c("image_id", "file", "genotype", "um_per_px")]
+  manifest <- read.csv("data/example/images.csv")[c(7, 10), c("image_id", "file", "genotype", "um_per_px", "objective")]
+  manifest$objective <- c("10x", "40X")
   manifest$file <- normalizePath(file.path("data/example", manifest$file), winslash = "/")
   manifest$tuber <- "unit_test"
   tmp <- tempfile(fileext = ".csv")
   write.csv(manifest, tmp, row.names = FALSE)
   result <- run_robust(tmp, tempfile("standard"), jobs = 1L, min_area_um2 = 200,
                        profile = "standard")
-  stopifnot(all(result$granules$area_um2 >= 200), result$genotypes$n_tubers == 1)
+  stopifnot(all(result$granules$area_um2 >= 200), result$genotypes$n_tubers == 1,
+            nrow(result$visual_checks_40x) == 1L, result$tubers$n_images == 1L,
+            result$phenotypes$n_granules == sum(result$granules$objective == "x10"),
+            all(result$granules$shape_status[result$granules$objective == "x40"] == "visual_only"))
   message("Robust segmentation, label maps and measurements passed.")
 }
 check_robust()

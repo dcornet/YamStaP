@@ -2,7 +2,7 @@
 
 [Return to YamStaP](../README.md) · [Capture and classification guide](../docs/Methods.md)
 
-This page documents the earlier R workflow and the sensitivity analysis that motivated the new profile. Its example uses 590 retained objects. The new profile has 668. Keep their masks, identifiers and numerical summaries separate. Use the 10× fields for variety comparisons and 40× views for checking contours.
+For routine phenotyping, start with the [calibrated pipeline](../README.md#run-the-example). This guide reproduces the earlier R workflow and the sensitivity analysis that motivated the update. The historical example uses 590 objects. The current pipeline measures 668. Keep their masks, identifiers and numerical summaries separate. Use the 10× fields for variety comparisons and 40× views for checking contours.
 
 ![Florido micrographs, segmentation, dimensions of one granule and field medians for Belep and Florido](../docs/Pipeline.png)
 
@@ -11,10 +11,10 @@ This page documents the earlier R workflow and the sensitivity analysis that mot
 Open [YamStaP.Rproj](../YamStaP.Rproj) in RStudio. After [installing the libraries](#installation), run the following command from the project root.
 
 ```r
-source("run_example.R")
+source("run_historical.R")
 ```
 
-[The launcher](../run_example.R) reads the [image manifest](../data/example/images.csv), processes the original JPEGs and rebuilds the figures, including the [pipeline illustration](../docs/illustrate.R). The expected output is **590 retained objects across 12 fields**.
+[The launcher](../run_historical.R) reads the [image manifest](../data/example/images.csv), processes the original JPEGs and rebuilds the figures, including the [pipeline illustration](../docs/illustrate.R). The expected output is **590 retained objects across 12 fields**.
 
 | Question | Where to look |
 |---|---|
@@ -189,10 +189,10 @@ BiocManager::install("EBImage")
 install.packages(c("randomForest", "png"))
 ```
 
-From the project root, run the [example](../run_example.R) and the [regression checks on the real fields](../tests/real_fields.R).
+From the project root, run the [example](../run_historical.R) and the [regression checks on the real fields](../tests/real_fields.R).
 
 ```sh
-Rscript run_example.R
+Rscript run_historical.R
 Rscript tests/real_fields.R
 ```
 

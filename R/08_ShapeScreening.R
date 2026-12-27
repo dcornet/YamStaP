@@ -29,6 +29,8 @@ shape_points <- function(g, points, output_dir) {
     lab <- round(t(png::readPNG(file.path(output_dir, "masks", paste0(id, ".png")))) * 65535)
     p <- points[points$image_id == id, ]
     objects <- match_points(EBImage::Image(lab), p, id)
+    if ("object_id" %in% names(p) && !all(as.character(objects) == as.character(p$object_id)))
+      stop("Annotation and mask IDs disagree in ", id, ". Check the processing run.")
     rows <- which(g$image_id == id)
     target <- rows[match(objects, g$object_id[rows])]
     if (anyNA(target)) stop("Missing labelled object in ", id)

@@ -2,6 +2,8 @@
 source("R/pipeline.R")
 source("R/08_ShapeScreening.R")
 source("R/10_ShapePerformance.R")
+source("R/11_Phenotypes.R")
+source("R/12_AnnotationPoints.R")
 
 # Triage only. An irregular silhouette can be one genuine granule.
 review_contours <- function(g) {
@@ -34,7 +36,7 @@ measure_robust_field <- function(i, images, qc, output_dir) {
 measure_robust <- function(manifest, output_dir, jobs = 1L, profile = "agroecodiv",
                            annotations = NULL, model = NULL, min_vote = 0.60,
                            min_margin = 0.20, seed = 2023L, ntree = 500L) {
-  images <- read_manifest(manifest, profile)
+  images <- read_robust_manifest(manifest, profile)
   points <- if (!is.null(annotations)) read_annotations(annotations, images)
   if (!is.null(model) && any(images$split == "train"))
     stop("Use test or predict splits with an existing model.")
@@ -63,8 +65,9 @@ measure_robust <- function(manifest, output_dir, jobs = 1L, profile = "agroecodi
   g <- cbind(g, features[setdiff(names(features), c("image_id", "object_id"))])
   fit <- assign_shapes(g, points, output_dir, model, min_vote, min_margin, seed, ntree)
   g <- fit$granules
-  tables <- if (profile == "agroecodiv") summarize_fields(g) else summarize_granules(g)
+  tables <- summarize_phenotypes(images, qc, g, profile)
   if (profile == "agroecodiv") {
+    tables <- c(tables, summarize_fields(g))
     # Field medians can only be computed for nonempty images. Make missing
     # contributions visible even for groups with no usable images.
     keys <- c("site", "genotype", "temperature_C", "objective")
@@ -76,6 +79,12 @@ measure_robust <- function(manifest, output_dir, jobs = 1L, profile = "agroecodi
       tables$groups[[col]][is.na(tables$groups[[col]])] <- 0L
     tables$comparison_10x <- subset(tables$groups, objective == "x10")
     tables$visual_checks_40x <- subset(tables$fields, objective == "x40")
+  } else {
+    checks <- images[c("image_id", "genotype", "tuber", "objective", "split")]
+    checks$n_granules <- qc$kept
+    checks$status <- qc$status
+    checks$cluster_objects <- qc$cluster_objects
+    tables$visual_checks_40x <- subset(checks, objective == "x40")
   }
   alerts <- c("image_id", "component_id", "object_id", "parts", "cluster_alert", "x_px", "y_px",
               "working_um_per_px", "area_um2", "solidity", "notch_depth", "sf1")
@@ -110,7 +119,7 @@ run_robust <- function(manifest = "data/example/images.csv", output_dir = "out/e
                        model = NULL, min_vote = 0.60, min_margin = 0.20,
                        seed = 2023L, ntree = 500L) {
   profile <- match.arg(profile)
-  read_manifest(manifest, profile)
+  read_robust_manifest(manifest, profile)
   stopifnot(length(jobs) == 1L, jobs >= 1L, as.integer(jobs) == jobs)
   args <- c("-B", "tools/robust_segmentation.py", "--manifest", shQuote(manifest),
             "--output", shQuote(output_dir), "--jobs", jobs, "--min-area-um2",
